@@ -1,0 +1,159 @@
+name: rootfs
+
+# Zero-WSL cloud builder for the iOS 16.7.16 (iPhone10,3 / 20H392) HFS+ root
+# image (ios16-root.simg.zst) and D22AP/J98AAP Apple Device Tree templates.
+# Manual dispatch only; Apple binaries are never committed to git and artifacts
+# expire automatically after 3 days.
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: IPSW device identifier (default iPhone10,3)
+        default: "iPhone10,3"
+      build:
+        description: IPSW build ID (default 20H392 = iOS 16.7.16)
+        default: "20H392"
+      size:
+        description: HFS+ root volume size (default 16G)
+        default: "16G"
+      ipsw_url:
+        description: Optional direct IPSW URL override (empty = query api.ipsw.me)
+        default: ""
+      ipad_device:
+        description: Optional iPad device for j98aap.adt (empty = skip)
+        default: "iPad6,7"
+      ipad_build:
+        description: Optional iPad build for j98aap.adt (default 20H392)
+        default: "20H392"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Install host tools and verify hfsplus kernel support
+        run: |
+          set -eux
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            hfsprogs rsync zstd curl cmake g++ pkg-config \
+            libfuse3-dev libbz2-dev zlib1g-dev libattr1-dev \
+            android-sdk-libsparse-utils
+          if ! grep -qw hfsplus /proc/filesystems; then
+            sudo modprobe hfsplus || {
+              sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" || true
+              sudo modprobe hfsplus
+            }
+          fi
+          grep -qw hfsplus /proc/filesystems
+
+      - name: Build apfs-fuse and install blacktop/ipsw
+        run: |
+          set -eux
+          git clone --depth 1 --recurse-submodules https://github.com/sgan81/apfs-fuse.git /tmp/apfs-fuse
+          cmake -S /tmp/apfs-fuse -B /tmp/apfs-fuse/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/apfs-fuse/build -j"$(nproc)"
+          sudo install -m 0755 /tmp/apfs-fuse/build/apfs-fuse /usr/local/bin/apfs-fuse
+          apfs-fuse --help || true
+
+          IPSW_URL_BIN=$(curl -sfL https://api.github.com/repos/blacktop/ipsw/releases/latest \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if "linux_x86_64.tar.gz" in a["name"] and "extras" not in a["name"]))')
+          curl -sfL "$IPSW_URL_BIN" | tar -xz -C /tmp ipsw
+          sudo install -m 0755 /tmp/ipsw /usr/local/bin/ipsw
+          ipsw --version
+
+      - name: Download IPSW disk images and extract d22ap.adt (+ optional j98aap.adt)
+        run: |
+          set -eux
+          DEVICE="${{ inputs.device || 'iPhone10,3' }}"
+          BUILD="${{ inputs.build || '20H392' }}"
+          URL="${{ inputs.ipsw_url }}"
+          if [ -z "$URL" ]; then
+            URL=$(curl -sfL "https://api.ipsw.me/v4/ipsw/$DEVICE/$BUILD" | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])')
+          fi
+          echo "IPSW=$URL"
+          IPSWDIR=/tmp/ipsw_work
+          ADTDIR=/tmp/adt_out
+          mkdir -p "$IPSWDIR" "$ADTDIR"
+
+          python3 tools/remotezip.py "$URL" BuildManifest.plist "$IPSWDIR"
+          read -r OS_DMG SYSOS_DMG APPOS_DMG < <(python3 -c 'import plistlib,sys; m=plistlib.load(open(sys.argv[1],"rb")); idt=next(i for i in m["BuildIdentities"] if i["Info"].get("RestoreBehavior")=="Erase")["Manifest"]; print(idt["OS"]["Info"]["Path"], idt["Cryptex1,SystemOS"]["Info"]["Path"], idt["Cryptex1,AppOS"]["Info"]["Path"])' "$IPSWDIR/BuildManifest.plist")
+          echo "OS_DMG=$OS_DMG" >> "$GITHUB_ENV"
+          echo "SYSOS_DMG=$SYSOS_DMG" >> "$GITHUB_ENV"
+          echo "APPOS_DMG=$APPOS_DMG" >> "$GITHUB_ENV"
+
+          for dmg in "$OS_DMG" "$SYSOS_DMG" "$APPOS_DMG"; do
+            python3 tools/remotezip.py "$URL" "$dmg" "$IPSWDIR"
+          done
+
+          python3 tools/remotezip.py "$URL" DeviceTree.d22ap.im4p "$IPSWDIR"
+          ipsw img4 im4p extract "$IPSWDIR/Firmware/all_flash/DeviceTree.d22ap.im4p" -o "$ADTDIR/d22ap.adt"
+          ls -lh "$ADTDIR/d22ap.adt"
+
+          IPAD_DEV="${{ inputs.ipad_device }}"
+          IPAD_BLD="${{ inputs.ipad_build }}"
+          if [ -n "$IPAD_DEV" ] && [ -n "$IPAD_BLD" ]; then
+            IPAD_URL=$(curl -sfL "https://api.ipsw.me/v4/ipsw/$IPAD_DEV/$IPAD_BLD" | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])' || true)
+            if [ -n "$IPAD_URL" ]; then
+              mkdir -p /tmp/ipad_work
+              python3 tools/remotezip.py "$IPAD_URL" DeviceTree.j98aap.im4p /tmp/ipad_work || true
+              if [ -f /tmp/ipad_work/Firmware/all_flash/DeviceTree.j98aap.im4p ]; then
+                ipsw img4 im4p extract /tmp/ipad_work/Firmware/all_flash/DeviceTree.j98aap.im4p -o "$ADTDIR/j98aap.adt"
+                ls -lh "$ADTDIR/j98aap.adt"
+              fi
+            fi
+          fi
+
+      - name: Build HFS+ iOS root, apply tweaks, and compress sparse image
+        run: |
+          set -eux
+          SIZE="${{ inputs.size || '16G' }}"
+          IPSWDIR=/tmp/ipsw_work
+          OUT=/tmp/root_out
+          IMG="$OUT/ios16-root.img"
+          SIMG="$OUT/ios16-root.simg"
+          MNT=/mnt/iosroot
+          mkdir -p "$OUT"
+
+          tools/mkiosroot.sh "$IPSWDIR/$OS_DMG" "$IPSWDIR/$SYSOS_DMG" "$IPSWDIR/$APPOS_DMG" "$IMG" "$SIZE"
+          # Free IPSW DMGs immediately to keep plenty of space for img2simg
+          rm -rf "$IPSWDIR"
+          df -h
+
+          sudo fsck.hfsplus -fy "$IMG" >/dev/null 2>&1 || true
+          sudo mkdir -p "$MNT"
+          sudo mount -t hfsplus -o loop,force "$IMG" "$MNT"
+          [ -f "$MNT/System/Library/xpc/launchd.plist" ]
+          sudo python3 tools/sweet-root-tweaks.py "$MNT"
+          sudo tools/sweet-root-install.sh "$MNT"
+          sync
+          sudo umount "$MNT"
+          sudo fsck.hfsplus -fn "$IMG" 2>&1 | tail -5 || true
+
+          img2simg "$IMG" "$SIMG"
+          rm -f "$IMG"
+          ls -lh "$SIMG"
+
+          zstd -T0 -6 --rm "$SIMG" -o "$OUT/ios16-root.simg.zst"
+          (cd "$OUT" && sha256sum ios16-root.simg.zst > SHA256SUMS && cat SHA256SUMS)
+          ls -lh "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pipa-ipsw-adt
+          path: /tmp/adt_out/
+          retention-days: 3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pipa-ios16-rootfs
+          path: /tmp/root_out/
+          retention-days: 3

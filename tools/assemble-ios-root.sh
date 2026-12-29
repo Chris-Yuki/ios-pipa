@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-cd /mnt/c/Users/nisha/.gemini/antigravity/scratch/ios-pipa
+cd "$(cd "$(dirname "$0")/.." && pwd)"
 
 IPSW_DIR="research/ipsw/iPhone10_3-20H392"
 OS_DMG="$IPSW_DIR/087-86698-044.dmg"

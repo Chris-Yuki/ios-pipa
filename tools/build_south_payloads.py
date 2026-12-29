@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-import subprocess, os, sys, shutil
+"""Build Xiaomi Pad 6 (pipa) ADT, payload, and fastboot boot images."""
+import argparse
+import os
+import platform
+import shutil
+import subprocess
+import sys
 
-IPAD_MODE = "--ipad" in sys.argv
-BASE = r"C:\Users\nisha\.gemini\antigravity\scratch\ios-pipa"
-MKADT = os.path.join(BASE, "tools", "mkadt.py")
-MKPAYLOAD = os.path.join(BASE, "tools", "mkpayload.py")
-KERNEL = os.path.join(BASE, "xnu", "out", "kernel.development.pipa.nop")
-TAG = "ipados" if IPAD_MODE else "quiet"
-ADT_CSOT = os.path.join(BASE, "shim", "out", f"pipa-{TAG}.adt")
-ADT_TM = os.path.join(BASE, "shim", "out", f"pipa-{TAG}-tm.adt")
-TOUCH_CSOT = os.path.join(BASE, "research", "pipa-fw", "novatek_nt36532_m82_fw_csot.bin")
-TOUCH_TM = os.path.join(BASE, "research", "pipa-fw", "novatek_nt36532_m82_fw_tm.bin")
-WIFI_FW = os.path.join(BASE, "research", "pipa-wifi")
-BT_FW = os.path.join(BASE, "research", "pipa-bt")
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MKADT = os.path.join(REPO_ROOT, "tools", "mkadt.py")
+MKPAYLOAD = os.path.join(REPO_ROOT, "tools", "mkpayload.py")
 WIFI_MAC = "cc:42:10:b1:a0:a0"
 
 CMDLINE_TEMPLATE = (
@@ -26,22 +24,49 @@ CMDLINE_TEMPLATE = (
     "sweettouchbuf=0x125800 sweettouchdelay=0 {fw_arg}"
 )
 
-def build_adt(out_adt, touch_fw):
-    scale = "2" if IPAD_MODE else "3"
+
+def to_wsl_path(win_path: str) -> str:
+    abs_path = os.path.abspath(win_path)
+    drive, rest = os.path.splitdrive(abs_path)
+    if drive:
+        return f"/mnt/{drive[0].lower()}" + rest.replace("\\", "/")
+    return abs_path.replace("\\", "/")
+
+
+def find_kernel(explicit: str | None) -> str:
+    if explicit:
+        return os.path.abspath(explicit)
+    candidates = [
+        os.path.join(REPO_ROOT, "xnu", "out", "kernel.development.sweet"),
+        os.path.join(REPO_ROOT, "xnu", "out", "kernel.development.pipa"),
+        os.path.join(REPO_ROOT, "xnu", "out", "kernel.development.pipa.nop"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    sys.exit(
+        "ERROR: no compiled XNU kernel found in xnu/out/ "
+        "(tried kernel.development.sweet, kernel.development.pipa, kernel.development.pipa.nop). "
+        "Pass --kernel PATH or download the xnu-kernel CI artifact first."
+    )
+
+
+def build_adt(out_adt: str, touch_fw: str, ipad_mode: bool, wifi_fw: str, bt_fw: str, gpu_dir: str) -> None:
+    os.makedirs(os.path.dirname(out_adt), exist_ok=True)
+    scale = "2" if ipad_mode else "3"
     cmd = [
         sys.executable, MKADT, out_adt,
         "--highmem", "--width", "1800", "--height", "2880", "--scale", scale,
         "--gic", "0x16a00000", "--touch-fw", touch_fw,
-        "--files-from", os.path.join(BASE, "tools", "root-files", "pipa-files.txt"),
-        "--files-from", os.path.join(BASE, "tools", "root-files", "aegir-off.txt"),
+        "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "pipa-files.txt"),
+        "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "aegir-off.txt"),
     ]
-    if IPAD_MODE:
-        cmd += ["--product-adt", os.path.join(BASE, "research", "ipsw-x", "j98aap.adt")]
-    if os.path.isdir(WIFI_FW):
-        cmd += ["--wifi-fw", WIFI_FW, "--wifi-mac", WIFI_MAC]
-    if os.path.isdir(BT_FW):
-        cmd += ["--bt-fw", BT_FW]
-    gpu_dir = os.path.join(BASE, "research", "pipa-gpu")
+    if ipad_mode:
+        cmd += ["--product-adt", os.path.join(REPO_ROOT, "research", "ipsw-x", "j98aap.adt")]
+    if os.path.isdir(wifi_fw):
+        cmd += ["--wifi-fw", wifi_fw, "--wifi-mac", WIFI_MAC]
+    if os.path.isdir(bt_fw):
+        cmd += ["--bt-fw", bt_fw]
     if os.path.exists(os.path.join(gpu_dir, "a650_gmu.bin")):
         cmd += [
             "--gmu-fw", os.path.join(gpu_dir, "a650_gmu.bin"),
@@ -53,55 +78,100 @@ def build_adt(out_adt, touch_fw):
     if res.returncode != 0:
         print("ERROR mkadt:", res.stderr)
         sys.exit(1)
-    print(res.stderr.strip())
+    if res.stderr.strip():
+        print(res.stderr.strip())
 
-build_adt(ADT_CSOT, TOUCH_CSOT)
-build_adt(ADT_TM, TOUCH_TM)
 
-PREFIX = "ipados" if IPAD_MODE else "clean"
-variants = [
-    (f"payload-{PREFIX}-nofw.bin", f"pipa-{PREFIX}-nofw.img", ADT_CSOT, "sweettouchfw=0"),
-    (f"payload-{PREFIX}-csot.bin", f"pipa-{PREFIX}-csot.img", ADT_CSOT, "sweettouchfw=1"),
-    (f"payload-{PREFIX}-tm.bin",   f"pipa-{PREFIX}-tm.img",   ADT_TM,   "sweettouchfw=1"),
-]
+def run_mkbootimg(pl_name: str, img_name: str, wsl_distro: str) -> None:
+    shim_dir = os.path.join(REPO_ROOT, "shim")
+    mkboot_args = [
+        "mkbootimg", "--header_version", "1",
+        "--kernel", "out/kernel_with_dtb",
+        "--ramdisk", f"out/{pl_name}",
+        "--base", "0x10000000",
+        "--kernel_offset", "0x0",
+        "--ramdisk_offset", "0x02000000",
+        "--tags_offset", "0x00000100",
+        "--pagesize", "2048",
+        "--os_version", "17.0.0",
+        "--os_patch_level", "2035-06",
+        "-o", f"out/{img_name}",
+    ]
+    if shutil.which("mkbootimg"):
+        res = subprocess.run(mkboot_args, cwd=shim_dir, capture_output=True, text=True)
+    elif platform.system() == "Windows":
+        wsl_shim = to_wsl_path(shim_dir)
+        quoted = " ".join(mkboot_args)
+        cmd = ["wsl"]
+        if wsl_distro:
+            cmd += ["-d", wsl_distro]
+        cmd += ["bash", "-c", f"cd '{wsl_shim}' && {quoted}"]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+    else:
+        sys.exit("ERROR: mkbootimg not found in PATH")
 
-for pl_name, img_name, adt, fw_arg in variants:
-    pl_path = os.path.join(BASE, "shim", "out", pl_name)
-    img_path = os.path.join(BASE, "shim", "out", img_name)
-    cmdline = CMDLINE_TEMPLATE.format(fw_arg=fw_arg)
-    print(f"\n=== Building {pl_name} (length {len(cmdline)} / max 607) ===")
-    assert len(cmdline) <= 607, f"Cmdline too long: {len(cmdline)}"
-
-    res = subprocess.run([sys.executable, MKPAYLOAD, KERNEL, adt, pl_path, "--cmdline", cmdline], capture_output=True, text=True)
-    if res.returncode != 0:
-        print("ERROR mkpayload:", res.stderr)
-        sys.exit(1)
-    print("Payload built successfully:", os.path.getsize(pl_path), "bytes")
-
-    wsl_shim = "/mnt/c/Users/nisha/.gemini/antigravity/scratch/ios-pipa/shim"
-    mkboot_cmd = (
-        f"cd {wsl_shim} && mkbootimg --header_version 1 "
-        f"--kernel out/kernel_with_dtb "
-        f"--ramdisk out/{pl_name} "
-        f"--base 0x10000000 "
-        f"--kernel_offset 0x0 "
-        f"--ramdisk_offset 0x02000000 "
-        f"--tags_offset 0x00000100 "
-        f"--pagesize 2048 "
-        f"--os_version 17.0.0 "
-        f"--os_patch_level 2035-06 "
-        f"-o out/{img_name}"
-    )
-    print(f"Building {img_name} via WSL mkbootimg...")
-    res = subprocess.run(["wsl", "-d", "Ubuntu", "bash", "-c", mkboot_cmd], capture_output=True, text=True)
     if res.returncode != 0:
         print("ERROR mkbootimg:", res.stderr)
         sys.exit(1)
-    print(f"Successfully generated {img_name}: {os.path.getsize(img_path)} bytes")
 
-# Also copy nofw variant to boot image
-boot_img = f"pipa-{PREFIX}-boot.img"
-shutil.copyfile(os.path.join(BASE, "shim", "out", f"pipa-{PREFIX}-nofw.img"),
-                os.path.join(BASE, "shim", "out", boot_img))
-print(f"Updated {boot_img} as well.")
-print("\nALL BOOT IMAGES SUCCESSFULLY BUILT!")
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build pipa payloads and fastboot boot images")
+    parser.add_argument("--ipad", action="store_true", help="Build iPadOS tablet mode (2x scale, j98aap.adt)")
+    parser.add_argument("--kernel", default=None, help="Path to compiled XNU Mach-O kernel")
+    parser.add_argument("--wsl-distro", default="Ubuntu", help="WSL distro name on Windows (default: Ubuntu)")
+    args = parser.parse_args()
+
+    kernel = find_kernel(args.kernel)
+    tag = "ipados" if args.ipad else "quiet"
+    out_dir = os.path.join(REPO_ROOT, "shim", "out")
+    adt_csot = os.path.join(out_dir, f"pipa-{tag}.adt")
+    adt_tm = os.path.join(out_dir, f"pipa-{tag}-tm.adt")
+    touch_csot = os.path.join(REPO_ROOT, "research", "pipa-fw", "novatek_nt36532_m82_fw_csot.bin")
+    touch_tm = os.path.join(REPO_ROOT, "research", "pipa-fw", "novatek_nt36532_m82_fw_tm.bin")
+    wifi_fw = os.path.join(REPO_ROOT, "research", "pipa-wifi")
+    bt_fw = os.path.join(REPO_ROOT, "research", "pipa-bt")
+    gpu_dir = os.path.join(REPO_ROOT, "research", "pipa-gpu")
+
+    print(f"Using kernel: {kernel}")
+    build_adt(adt_csot, touch_csot, args.ipad, wifi_fw, bt_fw, gpu_dir)
+    build_adt(adt_tm, touch_tm, args.ipad, wifi_fw, bt_fw, gpu_dir)
+
+    prefix = "ipados" if args.ipad else "clean"
+    variants = [
+        (f"payload-{prefix}-nofw.bin", f"pipa-{prefix}-nofw.img", adt_csot, "sweettouchfw=0"),
+        (f"payload-{prefix}-csot.bin", f"pipa-{prefix}-csot.img", adt_csot, "sweettouchfw=1"),
+        (f"payload-{prefix}-tm.bin",   f"pipa-{prefix}-tm.img",   adt_tm,   "sweettouchfw=1"),
+    ]
+
+    for pl_name, img_name, adt, fw_arg in variants:
+        pl_path = os.path.join(out_dir, pl_name)
+        img_path = os.path.join(out_dir, img_name)
+        cmdline = CMDLINE_TEMPLATE.format(fw_arg=fw_arg)
+        print(f"\n=== Building {pl_name} (length {len(cmdline)} / max 607) ===")
+        assert len(cmdline) <= 607, f"Cmdline too long: {len(cmdline)}"
+
+        res = subprocess.run(
+            [sys.executable, MKPAYLOAD, kernel, adt, pl_path, "--cmdline", cmdline],
+            capture_output=True, text=True,
+        )
+        if res.returncode != 0:
+            print("ERROR mkpayload:", res.stderr)
+            sys.exit(1)
+        print("Payload built successfully:", os.path.getsize(pl_path), "bytes")
+
+        print(f"Building {img_name}...")
+        run_mkbootimg(pl_name, img_name, args.wsl_distro)
+        print(f"Successfully generated {img_name}: {os.path.getsize(img_path)} bytes")
+
+    boot_img = f"pipa-{prefix}-boot.img"
+    shutil.copyfile(
+        os.path.join(out_dir, f"pipa-{prefix}-nofw.img"),
+        os.path.join(out_dir, boot_img),
+    )
+    print(f"Updated {boot_img} as well.")
+    print("\nALL BOOT IMAGES SUCCESSFULLY BUILT!")
+
+
+if __name__ == "__main__":
+    main()

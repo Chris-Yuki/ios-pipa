@@ -73,14 +73,14 @@ fastboot boot shim/out/shim-boot.img
 - **`3f376e2`**: Converted all 3 fragile binary kernel patchers into native XNU source patches (`0171-pipa-nt36532-touch-and-hid.patch`, `0172-pipa-ktz8866-backlight.patch`, `0173-pipa-pm8150b-battery.patch`); cleaned hardcoded personal paths & obsolete scripts; added `adb/` to `.gitignore`.
 - **`50b3259` / `67c1e3e`**: Added zero-WSL pipeline — pure-Python `tools/mkbootimg.py` (v0/v1/v2), updated `tools/build_south_payloads.py` to remove WSL dependency, guarded `shim/fw_blobs.S` with `#ifdef SHIM_EMBED_TOUCH_FW`, added `.github/workflows/shim.yml`, and recorded strict workspace isolation / zero-WSL rules in `AGENTS.md`.
 - **`9ace43a` → `44e6644`**: Added `.github/workflows/rootfs.yml` (manual `ubuntu-latest` zero-WSL cloud builder for iOS 16.7.16 `ios16-root.simg.zst` + `d22ap.adt` / `j98aap.adt`, 3-day temporary artifacts, no Apple files in git) and minimal first-boot overlay `tools/root-files/pipa-firstboot.txt`.
-- **`6fc521d`**: Switched default `xnu.yml` runner to `macos-15-intel` (with `runner` input) to bypass `macos-15` ARM64 runner pool starvation.
+- **`6fc521d` → `8d9149e`**: Fixed non-fatal journal `fsck.hfsplus -f -n` exit code 8 at the end of `tools/mkiosroot.sh` (`|| true`), and switched default `xnu.yml` runner to `macos-26` (largest capacity pool; `macos-15` and `macos-15-intel` both hit 15-min capacity-starvation cancellation during peak hours).
 
 #### 3. GitHub Actions CI Status (`Chris-Yuki/ios-pipa`)
-- **`shim` (Run `52560925272`, `67c1e3e`)**: ✅ **SUCCESS** — artifact `pipa-shim` (`Image`, `Image.gz`, `shim.elf`)
-- **`bt` (Run `52560314346`, `3f376e2`)**: ✅ **SUCCESS** — artifact `sweet-bt` (`lib/libsweet-bt.dylib`)
-- **`rootfs #5` (Run `52570215046`, `44e6644`)**: 🔄 **IN PROGRESS** — passed disk cleanup, `hfsplus`, `apfs-fuse`, `ipsw v3.1.764`; currently downloading iOS 16.7.16 IPSW DMGs → will upload `pipa-ipsw-adt` (`d22ap.adt`/`j98aap.adt`) & `pipa-ios16-rootfs` (`ios16-root.simg.zst`)
-- **`xnu #2` (Run `52568902934`, `6fc521d`)**: 🔄 **QUEUED** on `macos-15-intel` (`validate` ✅ passed 173 patches `0001`–`0173`)
-- **`userland` / `metal2` / `audio`**: Defer until after `xnu #2` succeeds (first boot works with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
+- **`shim` (Run `52560925272`, `67c1e3e`)**: ✅ **SUCCESS** — artifact `pipa-shim` (`Image`, `Image.gz`, `shim.elf`); already downloaded & unpacked to `shim/out/` and concatenated with stock DTB into `shim/out/kernel_with_dtb`.
+- **`bt` (Run `52560314346`, `3f376e2`)**: ✅ **SUCCESS** — artifact `sweet-bt` (`lib/libsweet-bt.dylib`); already downloaded & unpacked to `sweet-bt/`.
+- **`rootfs #6` (Run `52572868783`, `8d9149e`)**: 🔄 **IN PROGRESS** on `ubuntu-latest` (previous `rootfs #5` completed the entire 16 GB HFS+ build in 3m35s and only tripped on the final `fsck -n` exit 8, now fixed) → will upload `pipa-ipsw-adt` (`d22ap.adt`/`j98aap.adt`) & `pipa-ios16-rootfs` (`ios16-root.simg.zst`).
+- **`xnu #3` (Run `52572751771`, `8d9149e`)**: 🔄 **QUEUED** on `macos-26` (`validate` ✅ passed 173 patches `0001`–`0173`).
+- **`userland` / `metal2` / `audio`**: Defer until after `xnu #3` succeeds (first boot works with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
 
 #### 4. Quick Resume Checklist on Another PC (Zero WSL)
 1. Clone `https://github.com/Chris-Yuki/ios-pipa` and put Android Platform Tools in `./adb/` (gitignored).

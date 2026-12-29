@@ -80,8 +80,9 @@ fastboot boot shim/out/shim-boot.img
 - **`bt` (Run `52560314346`, `3f376e2`)**: ✅ **SUCCESS** — artifact `sweet-bt` (`lib/libsweet-bt.dylib`); already downloaded & unpacked to `sweet-bt/`.
 - **`rootfs #6` (Run `52572868783`, `8d9149e`)**: ✅ **SUCCESS** (11m45s) on `ubuntu-latest` — artifacts uploaded (expire `2027-01-01T17:25Z`): `pipa-ipsw-adt` (ID `18168150076`, 57,794 B) & `pipa-ios16-rootfs` (ID `18165849018`, 5,489,331,570 B ≈ 5.11 GiB `ios16-root.simg.zst`).
 - **`xnu #3` (Run `52572751771`, `8d9149e`)**: ❌ **CANCELLED** (15m01s queue starvation on `macos-26`: `"The job was not acquired by Runner of type hosted even after multiple attempts"`, `"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."`; `validate` ✅ passed 173 patches `0001`–`0173`).
-- **`xnu #4` (Run `52575710576`, `d4231da`)**: 🔄 **QUEUED** on `macos-15` (dispatched at `17:32:12Z`; `bt` succeeded on `macos-15` earlier).
-- **`userland` / `metal2` / `audio`**: Defer until after `xnu #3` succeeds (first boot works with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
+- **`xnu #4` (Run `52575710576`, `d4231da`)**: ❌ **CANCELLED** (15m00s queue starvation on `macos-15`; `validate` ✅).
+- **`xnu #5` (Run `52578547302`, `9a7f563`)**: 🔄 **QUEUED** on `macos-26-intel` (dispatched at `17:47:48Z`).
+- **`userland` / `metal2` / `audio`**: Defer until after `xnu #5` succeeds (first boot works with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
 
 #### 4. Quick Resume Checklist on Another PC (Zero WSL)
 1. Clone `https://github.com/Chris-Yuki/ios-pipa` and put Android Platform Tools in `./adb/` (gitignored).
@@ -90,7 +91,7 @@ fastboot boot shim/out/shim-boot.img
    - `sweet-bt` (`52560314346`) → `sweet-bt/`
    - `pipa-ipsw-adt` (`52572868783`, ID `18168150076`) → `research/ipsw-x/` (`d22ap.adt`, `j98aap.adt`)
    - `pipa-ios16-rootfs` (`52572868783`, ID `18165849018`) → decompress `ios16-root.simg.zst` to `research/ios-root/ios16-root.simg`
-   - `xnu-kernel` (from `xnu #4`, `52575710576`) → `xnu/out/` (`kernel.development.sweet`)
+   - `xnu-kernel` (from `xnu #5`, `52578547302`) → `xnu/out/` (`kernel.development.sweet`)
 3. Local device dumps (gitignored — copy from previous PC's `dtb/`, `recovery/`, `research/pipa-*/`, OR re-extract via `fastboot boot recovery/OrangeFox-R12.0-Unofficial-pipa.img`):
    - `dtb/boot_unpacked/dtb` (concat `shim/out/Image.gz` + `dtb/boot_unpacked/dtb` → `shim/out/kernel_with_dtb`)
    - `research/pipa-fw/novatek_nt36532_m82_fw_csot.bin` (CSOT), `research/pipa-gpu/`, `research/pipa-wifi/` (with `bd_m82.elf`), `research/pipa-bt/`, `research/pipa-audio/`

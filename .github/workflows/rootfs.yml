@@ -64,9 +64,7 @@ jobs:
           sudo install -m 0755 /tmp/apfs-fuse/build/apfs-fuse /usr/local/bin/apfs-fuse
           apfs-fuse --help || true
 
-          IPSW_URL_BIN=$(curl -sfL https://api.github.com/repos/blacktop/ipsw/releases/latest \
-            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if a["name"].startswith("ipsw_") and a["name"].endswith("_linux_x86_64.tar.gz")))')
-          curl -sfL "$IPSW_URL_BIN" | tar -xz -C /tmp ipsw
+          curl -sfL "https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_linux_x86_64.tar.gz" | tar -xz -C /tmp ipsw
           sudo install -m 0755 /tmp/ipsw /usr/local/bin/ipsw
           ipsw --version
 

@@ -60,20 +60,47 @@ fastboot boot shim/out/shim-boot.img
 
 ---
 
-### >>> 2026-12-29/30: Native pipa XNU Source Patches (`0171`–`0173`), Zero-WSL Shim/Bootimg Pipeline, & First CI Runs (`3f376e2`) <<<
+### >>> 2026-12-30 Handover & Latest Progress (Zero-WSL Cloud Bring-Up for Xiaomi Pad 6 `pipa`) <<<
 
-Converted the three fragile hardcoded-offset binary kernel patchers (`tools/patch_xnu_nt36532.py`, `tools/patch_xnu_ktz8866.py`, `tools/patch_xnu_battery.py`) into proper maintainable XNU source patches in `xnu/patches/`:
-- **`0171-pipa-nt36532-touch-and-hid.patch`** (`bsd/dev/sweet_touch.c`, `iokit/Kernel/arm/hid/SweetHID.cpp`): NT36532/NT36523 SPI register map (`0x1fb43e`/`0x1fb535`/`0x1fb104`/`0x125800`), dual header bank parser (`0xf0` & `0x1f0`), 24-bit CRC length, HW CRC handshake (`0x1fc925 = 0x56` before SRAM, poll `== 0` after), 6-byte reset clear, `[0xae, 0x00]` host cmd, 50 ms boot_rdy wait, 16-bit BE 0.1-px coordinate decoder, GPIO 33 reset default, and dynamic `PE_current_console` panel sizing (`1800×2880`) in `SweetHIDTouch`.
-- **`0172-pipa-ktz8866-backlight.patch`** (`bsd/dev/sweet_backlight.c`): Self-contained QUPv3 SE11 I2C driver (`0x00a8c000`, TLMM South GPIO 60/61 `qup11`, GCC `VOTE_QUP1_BUS|S3`, RPMh `"QUP0"` vote, 400 kHz GENI I2C) driving KTZ8866 at `0x11` (11-bit `0x04`/`0x05`, `0x08` BL_EN `0x5f`/`0x1f`), with automatic fallback to SPMI WLED5 on non-KTZ boards while preserving the fade thread and `AppleARMBacklight` slider.
-- **`0173-pipa-pm8150b-battery.patch`** (`bsd/dev/sweet_spmi.c`, `iokit/Kernel/arm/SweetBattery.cpp`): Allows PM8150B SID 2 and FG-gen4 (`0x40`–`0x41`) alongside SMB5 (`0x10`–`0x13`), defaults `sweetbattery=1`, sets 8840 mAh design capacity, and polls FG-gen4 monotonic SOC (`0x4009`), VBATT (`0x41a0`), IBATT (`0x41a2`), and SMB5 charger status on SID 2.
-- **Zero-WSL host pipeline:** Added pure-Python `tools/mkbootimg.py` (v0/v1/v2) wired into `tools/build_south_payloads.py`, guarded `shim/fw_blobs.S` with `#ifdef SHIM_EMBED_TOUCH_FW`, and added `.github/workflows/shim.yml` (`ubuntu-latest`) to build `Image` / `Image.gz` in CI. Updated `AGENTS.md` with strict workspace isolation & zero-WSL constraint. Local Windows `adb` / `fastboot` (`37.0.3-16887417`) installed inside gitignored `./adb/`.
-- **GitHub Actions CI (`Chris-Yuki/ios-pipa`, commit `3f376e2`):**
-  - `xnu`: Run `52560245910`
-  - `userland`: Run `52560279947`
-  - `metal2`: Run `52560291067`
-  - `audio`: Run `52560302941`
-  - `bt`: Run `52560314346`
-- **Validation:** `python tools/validate-repo.py` passed (173 contiguous patches `0001`–`0173`, 123 series-created files replay cleanly, all Python & Shell scripts syntax OK).
+#### 1. Verified Target Hardware (from real `pipa` CN unit via OrangeFox `dmesg`)
+- **Model / Variant:** Xiaomi Pad 6 (`23043RP34C`, `pipa`, `hwc=CN`, `hwlevel=MP`, `hwversion=4.9.0`, active slot `_b`, BL unlocked)
+- **Display Panel:** **CSOT (Huaxing)** `qcom,mdss_dsi_m82_42_02_0b_dual_dphy_video` (`1800×2880`, tp hw version `66` / `0x42`)
+- **Touch Controller:** Novatek **NT36532** on QUP0 SE4 (`0x00990000`), TLMM South RST=GPIO 33, IRQ=GPIO 39; verified registers `chip_ver_trim=0x1fb104`, `swrst=0x1fb43e`, `crc_err_flag=0x1fb535`, trim ID `32 65 03`, FW `novatek_nt36532_m82_fw_csot.bin` (`0x3c000` / 245,760 bytes, `ver=0x12`, `PID=0x5975`, 16 partitions, dual header bank `flags@0x20=0x03`, `hdr_end=0x200`) — **100% matched by XNU patch `0171`**
+- **Wi-Fi / BT / Audio / GPU:** QCA6390 Wi-Fi (`amss20.bin`, `m3.bin`, `regdb.bin`, **`bd_m82.elf`** for CN), BT (`htbtfw20.tlv`, `htnv20.bin`), Adreno 650 (`a650_gmu.bin`, `a650_sqe.fw`, `a650_zap.*`), ADSP (`adsp.mdt` + `adsp.b00..b18`, 20 files)
+- **Temporary Recovery (verified working via `fastboot boot` in 3.3 s, zero flash):** `OrangeFox-R12.0-Unofficial-pipa.img` from SourceForge `recovery-for-xiaomi-devices/pipa`
+
+#### 2. Key Commits on `Chris-Yuki/ios-pipa` (`main`)
+- **`3f376e2`**: Converted all 3 fragile binary kernel patchers into native XNU source patches (`0171-pipa-nt36532-touch-and-hid.patch`, `0172-pipa-ktz8866-backlight.patch`, `0173-pipa-pm8150b-battery.patch`); cleaned hardcoded personal paths & obsolete scripts; added `adb/` to `.gitignore`.
+- **`50b3259` / `67c1e3e`**: Added zero-WSL pipeline — pure-Python `tools/mkbootimg.py` (v0/v1/v2), updated `tools/build_south_payloads.py` to remove WSL dependency, guarded `shim/fw_blobs.S` with `#ifdef SHIM_EMBED_TOUCH_FW`, added `.github/workflows/shim.yml`, and recorded strict workspace isolation / zero-WSL rules in `AGENTS.md`.
+- **`9ace43a` → `44e6644`**: Added `.github/workflows/rootfs.yml` (manual `ubuntu-latest` zero-WSL cloud builder for iOS 16.7.16 `ios16-root.simg.zst` + `d22ap.adt` / `j98aap.adt`, 3-day temporary artifacts, no Apple files in git) and minimal first-boot overlay `tools/root-files/pipa-firstboot.txt`.
+- **`6fc521d`**: Switched default `xnu.yml` runner to `macos-15-intel` (with `runner` input) to bypass `macos-15` ARM64 runner pool starvation.
+
+#### 3. GitHub Actions CI Status (`Chris-Yuki/ios-pipa`)
+- **`shim` (Run `52560925272`, `67c1e3e`)**: ✅ **SUCCESS** — artifact `pipa-shim` (`Image`, `Image.gz`, `shim.elf`)
+- **`bt` (Run `52560314346`, `3f376e2`)**: ✅ **SUCCESS** — artifact `sweet-bt` (`lib/libsweet-bt.dylib`)
+- **`rootfs #5` (Run `52570215046`, `44e6644`)**: 🔄 **IN PROGRESS** — passed disk cleanup, `hfsplus`, `apfs-fuse`, `ipsw v3.1.764`; currently downloading iOS 16.7.16 IPSW DMGs → will upload `pipa-ipsw-adt` (`d22ap.adt`/`j98aap.adt`) & `pipa-ios16-rootfs` (`ios16-root.simg.zst`)
+- **`xnu #2` (Run `52568902934`, `6fc521d`)**: 🔄 **QUEUED** on `macos-15-intel` (`validate` ✅ passed 173 patches `0001`–`0173`)
+- **`userland` / `metal2` / `audio`**: Defer until after `xnu #2` succeeds (first boot works with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
+
+#### 4. Quick Resume Checklist on Another PC (Zero WSL)
+1. Clone `https://github.com/Chris-Yuki/ios-pipa` and put Android Platform Tools in `./adb/` (gitignored).
+2. Download CI artifacts from GitHub Actions into local gitignored folders:
+   - `pipa-shim` (`52560925272`) → `shim/out/` (`Image.gz`)
+   - `sweet-bt` (`52560314346`) → `sweet-bt/`
+   - `pipa-ipsw-adt` (from `rootfs #5`) → `research/ipsw-x/` (`d22ap.adt`, `j98aap.adt`)
+   - `pipa-ios16-rootfs` (from `rootfs #5`) → decompress `ios16-root.simg.zst` to `research/ios-root/ios16-root.simg`
+   - `xnu-kernel` (from `xnu #2`) → `xnu/out/` (`kernel.development.sweet`)
+3. Local device dumps (gitignored — copy from previous PC's `dtb/`, `recovery/`, `research/pipa-*/`, OR re-extract via `fastboot boot recovery/OrangeFox-R12.0-Unofficial-pipa.img`):
+   - `dtb/boot_unpacked/dtb` (concat `shim/out/Image.gz` + `dtb/boot_unpacked/dtb` → `shim/out/kernel_with_dtb`)
+   - `research/pipa-fw/novatek_nt36532_m82_fw_csot.bin` (CSOT), `research/pipa-gpu/`, `research/pipa-wifi/` (with `bd_m82.elf`), `research/pipa-bt/`, `research/pipa-audio/`
+4. Flash rootfs once (wipes Android `userdata`) and first-boot iOS 16:
+   ```powershell
+   adb\fastboot.exe flash -S 512M userdata research\ios-root\ios16-root.simg
+   python tools\mkadt.py shim\out\pipa-firstboot.adt --highmem --width 1800 --height 2880 --scale 3 --gic 0x16a00000 --touch-fw research\pipa-fw\novatek_nt36532_m82_fw_csot.bin --wifi-fw research\pipa-wifi --wifi-mac cc:42:10:b1:a0:a0 --bt-fw research\pipa-bt --files-from tools\root-files\pipa-firstboot.txt --files-from tools\root-files\aegir-off.txt
+   python tools\mkpayload.py xnu\out\kernel.development.sweet shim\out\pipa-firstboot.adt shim\out\payload-firstboot.bin --cmdline "debug=0xc serial=3 cpumask=0xf1 keepsyms=1 -noprogress rd=ufsroot0 unentitled_ios_sim_launch=1 wdt=-1 ufsrw=1 rootrw=1 launchd_unsecure_cache=1 ufslogsecs=1 sweetfb_hz=60 sweetfb_fit=0 sweetfb_noconsole=1 sweetfb_stats=0 sweetwifi=12 sweetbt=6 sweetsample=- sweetnull=backboardd,SpringBoard,bluetoothd,BlueTool,mediaserverd sweetinject=/usr/local/lib/libsweet-bt.dylib:bluetoothd,BlueTool sweettouch=1 sweettouchtlmm=0x0f500000 sweettouchrst=33 sweettouchirq=39 sweettouchbuf=0x125800 sweettouchdelay=0 sweettouchfw=1"
+   python tools\mkbootimg.py --header_version 1 --kernel shim\out\kernel_with_dtb --ramdisk shim\out\payload-firstboot.bin --base 0x10000000 --kernel_offset 0x0 --ramdisk_offset 0x02000000 --tags_offset 0x100 --pagesize 2048 --os_version 17.0.0 --os_patch_level 2035-06 -o shim\out\pipa-firstboot.img
+   adb\fastboot.exe boot shim\out\pipa-firstboot.img
+   ```
 
 ---
 

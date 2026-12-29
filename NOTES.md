@@ -78,8 +78,8 @@ fastboot boot shim/out/shim-boot.img
 #### 3. GitHub Actions CI Status (`Chris-Yuki/ios-pipa`)
 - **`shim` (Run `52560925272`, `67c1e3e`)**: ✅ **SUCCESS** — artifact `pipa-shim` (`Image`, `Image.gz`, `shim.elf`); already downloaded & unpacked to `shim/out/` and concatenated with stock DTB into `shim/out/kernel_with_dtb`.
 - **`bt` (Run `52560314346`, `3f376e2`)**: ✅ **SUCCESS** — artifact `sweet-bt` (`lib/libsweet-bt.dylib`); already downloaded & unpacked to `sweet-bt/`.
-- **`rootfs #6` (Run `52572868783`, `8d9149e`)**: 🔄 **IN PROGRESS** on `ubuntu-latest` (previous `rootfs #5` completed the entire 16 GB HFS+ build in 3m35s and only tripped on the final `fsck -n` exit 8, now fixed) → will upload `pipa-ipsw-adt` (`d22ap.adt`/`j98aap.adt`) & `pipa-ios16-rootfs` (`ios16-root.simg.zst`).
-- **`xnu #3` (Run `52572751771`, `8d9149e`)**: 🔄 **QUEUED** on `macos-26` (`validate` ✅ passed 173 patches `0001`–`0173`).
+- **`rootfs #6` (Run `52572868783`, `8d9149e`)**: ✅ **SUCCESS** (11m45s) on `ubuntu-latest` — artifacts uploaded (expire `2027-01-01T17:25Z`): `pipa-ipsw-adt` (ID `18168150076`, 57,794 B) & `pipa-ios16-rootfs` (ID `18165849018`, 5,489,331,570 B ≈ 5.11 GiB `ios16-root.simg.zst`).
+- **`xnu #3` (Run `52572751771`, `8d9149e`)**: 🔄 **QUEUED** on `macos-26` since `17:16:20Z` (`validate` ✅ passed 173 patches `0001`–`0173`).
 - **`userland` / `metal2` / `audio`**: Defer until after `xnu #3` succeeds (first boot works with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
 
 #### 4. Quick Resume Checklist on Another PC (Zero WSL)
@@ -87,16 +87,16 @@ fastboot boot shim/out/shim-boot.img
 2. Download CI artifacts from GitHub Actions into local gitignored folders:
    - `pipa-shim` (`52560925272`) → `shim/out/` (`Image.gz`)
    - `sweet-bt` (`52560314346`) → `sweet-bt/`
-   - `pipa-ipsw-adt` (from `rootfs #5`) → `research/ipsw-x/` (`d22ap.adt`, `j98aap.adt`)
-   - `pipa-ios16-rootfs` (from `rootfs #5`) → decompress `ios16-root.simg.zst` to `research/ios-root/ios16-root.simg`
-   - `xnu-kernel` (from `xnu #2`) → `xnu/out/` (`kernel.development.sweet`)
+   - `pipa-ipsw-adt` (`52572868783`, ID `18168150076`) → `research/ipsw-x/` (`d22ap.adt`, `j98aap.adt`)
+   - `pipa-ios16-rootfs` (`52572868783`, ID `18165849018`) → decompress `ios16-root.simg.zst` to `research/ios-root/ios16-root.simg`
+   - `xnu-kernel` (from `xnu #3`, `52572751771`) → `xnu/out/` (`kernel.development.sweet`)
 3. Local device dumps (gitignored — copy from previous PC's `dtb/`, `recovery/`, `research/pipa-*/`, OR re-extract via `fastboot boot recovery/OrangeFox-R12.0-Unofficial-pipa.img`):
    - `dtb/boot_unpacked/dtb` (concat `shim/out/Image.gz` + `dtb/boot_unpacked/dtb` → `shim/out/kernel_with_dtb`)
    - `research/pipa-fw/novatek_nt36532_m82_fw_csot.bin` (CSOT), `research/pipa-gpu/`, `research/pipa-wifi/` (with `bd_m82.elf`), `research/pipa-bt/`, `research/pipa-audio/`
 4. Flash rootfs once (wipes Android `userdata`) and first-boot iOS 16:
    ```powershell
    adb\fastboot.exe flash -S 512M userdata research\ios-root\ios16-root.simg
-   python tools\mkadt.py shim\out\pipa-firstboot.adt --highmem --width 1800 --height 2880 --scale 3 --gic 0x16a00000 --touch-fw research\pipa-fw\novatek_nt36532_m82_fw_csot.bin --wifi-fw research\pipa-wifi --wifi-mac cc:42:10:b1:a0:a0 --bt-fw research\pipa-bt --files-from tools\root-files\pipa-firstboot.txt --files-from tools\root-files\aegir-off.txt
+   python tools\mkadt.py shim\out\pipa-firstboot.adt --highmem --width 1800 --height 2880 --scale 3 --touch-fw research\pipa-fw\novatek_nt36532_m82_fw_csot.bin --wifi-fw research\pipa-wifi --wifi-mac cc:42:10:b1:a0:a0 --bt-fw research\pipa-bt --files-from tools\root-files\pipa-firstboot.txt --files-from tools\root-files\aegir-off.txt
    python tools\mkpayload.py xnu\out\kernel.development.sweet shim\out\pipa-firstboot.adt shim\out\payload-firstboot.bin --cmdline "debug=0xc serial=3 cpumask=0xf1 keepsyms=1 -noprogress rd=ufsroot0 unentitled_ios_sim_launch=1 wdt=-1 ufsrw=1 rootrw=1 launchd_unsecure_cache=1 ufslogsecs=1 sweetfb_hz=60 sweetfb_fit=0 sweetfb_noconsole=1 sweetfb_stats=0 sweetwifi=12 sweetbt=6 sweetsample=- sweetnull=backboardd,SpringBoard,bluetoothd,BlueTool,mediaserverd sweetinject=/usr/local/lib/libsweet-bt.dylib:bluetoothd,BlueTool sweettouch=1 sweettouchtlmm=0x0f500000 sweettouchrst=33 sweettouchirq=39 sweettouchbuf=0x125800 sweettouchdelay=0 sweettouchfw=1"
    python tools\mkbootimg.py --header_version 1 --kernel shim\out\kernel_with_dtb --ramdisk shim\out\payload-firstboot.bin --base 0x10000000 --kernel_offset 0x0 --ramdisk_offset 0x02000000 --tags_offset 0x100 --pagesize 2048 --os_version 17.0.0 --os_patch_level 2035-06 -o shim\out\pipa-firstboot.img
    adb\fastboot.exe boot shim\out\pipa-firstboot.img

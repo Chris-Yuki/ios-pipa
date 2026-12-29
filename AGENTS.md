@@ -7,3 +7,4 @@
 - Device bring-up uses temporary `fastboot boot` images (`shim/out/shim-boot-pipa.img`) or UEFI multiboot (`loader/xnuloader.efi`). Do NOT overwrite stock bootloaders, recovery, modem, or persist partitions.
 - The iOS / iPadOS root volume is placed on internal UFS in the existing `userdata` partition.
 - Keep proprietary firmware dumps, device serial numbers, and Apple copyrighted files out of git.
+- **Host / Workspace Isolation (STRICT):** Do NOT install WSL, and do NOT install software, download files, or modify files/environment/settings outside this repository directory without explicitly informing the user and obtaining approval first. Keep all local binaries, downloads, and build outputs inside this repository (properly gitignored, e.g., `adb/`, `research/`, `shim/out/`, `xnu/out/`), and prefer GitHub Actions cloud builds + native Windows Python tooling over WSL.

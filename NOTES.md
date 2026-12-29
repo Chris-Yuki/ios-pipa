@@ -60,15 +60,20 @@ fastboot boot shim/out/shim-boot.img
 
 ---
 
-### >>> 2026-12-29: Native pipa XNU Source Patches (`0171`–`0173`) & Build Script Cleanup (VALIDATED locally, pending CI push) <<<
+### >>> 2026-12-29/30: Native pipa XNU Source Patches (`0171`–`0173`), Zero-WSL Shim/Bootimg Pipeline, & First CI Runs (`3f376e2`) <<<
 
 Converted the three fragile hardcoded-offset binary kernel patchers (`tools/patch_xnu_nt36532.py`, `tools/patch_xnu_ktz8866.py`, `tools/patch_xnu_battery.py`) into proper maintainable XNU source patches in `xnu/patches/`:
 - **`0171-pipa-nt36532-touch-and-hid.patch`** (`bsd/dev/sweet_touch.c`, `iokit/Kernel/arm/hid/SweetHID.cpp`): NT36532/NT36523 SPI register map (`0x1fb43e`/`0x1fb535`/`0x1fb104`/`0x125800`), dual header bank parser (`0xf0` & `0x1f0`), 24-bit CRC length, HW CRC handshake (`0x1fc925 = 0x56` before SRAM, poll `== 0` after), 6-byte reset clear, `[0xae, 0x00]` host cmd, 50 ms boot_rdy wait, 16-bit BE 0.1-px coordinate decoder, GPIO 33 reset default, and dynamic `PE_current_console` panel sizing (`1800×2880`) in `SweetHIDTouch`.
 - **`0172-pipa-ktz8866-backlight.patch`** (`bsd/dev/sweet_backlight.c`): Self-contained QUPv3 SE11 I2C driver (`0x00a8c000`, TLMM South GPIO 60/61 `qup11`, GCC `VOTE_QUP1_BUS|S3`, RPMh `"QUP0"` vote, 400 kHz GENI I2C) driving KTZ8866 at `0x11` (11-bit `0x04`/`0x05`, `0x08` BL_EN `0x5f`/`0x1f`), with automatic fallback to SPMI WLED5 on non-KTZ boards while preserving the fade thread and `AppleARMBacklight` slider.
 - **`0173-pipa-pm8150b-battery.patch`** (`bsd/dev/sweet_spmi.c`, `iokit/Kernel/arm/SweetBattery.cpp`): Allows PM8150B SID 2 and FG-gen4 (`0x40`–`0x41`) alongside SMB5 (`0x10`–`0x13`), defaults `sweetbattery=1`, sets 8840 mAh design capacity, and polls FG-gen4 monotonic SOC (`0x4009`), VBATT (`0x41a0`), IBATT (`0x41a2`), and SMB5 charger status on SID 2.
-- **Script cleanup:** Removed hardcoded `C:\Users\nisha\...` paths from `tools/build_south_payloads.py` (now supports dynamic repo root, WSL path conversion, native `mkbootimg`, and `--kernel` auto-detection), `shim/rebuild.sh`, and `tools/assemble-ios-root.sh`; removed obsolete one-off scripts (`patch_ufs.py`, `tools/patch_tweaks.py`, `tools/fix_canvas.py`).
-- **Validation:** `python tools/validate-repo.py` passed (173 contiguous patches `0001`–`0173`, 123 series-created files replay cleanly, 35 Python tools + 23 Shell scripts syntax OK).
-- **Next:** Commit & push to `Chris-Yuki/ios-pipa` to verify macOS-15 CI (`xnu.yml`), then set up local `adb`/`fastboot`/WSL tooling, extract blobs from the user's Xiaomi Pad 6, and verify touch/backlight/battery/GPU/Wi-Fi/BT/audio on hardware.
+- **Zero-WSL host pipeline:** Added pure-Python `tools/mkbootimg.py` (v0/v1/v2) wired into `tools/build_south_payloads.py`, guarded `shim/fw_blobs.S` with `#ifdef SHIM_EMBED_TOUCH_FW`, and added `.github/workflows/shim.yml` (`ubuntu-latest`) to build `Image` / `Image.gz` in CI. Updated `AGENTS.md` with strict workspace isolation & zero-WSL constraint. Local Windows `adb` / `fastboot` (`37.0.3-16887417`) installed inside gitignored `./adb/`.
+- **GitHub Actions CI (`Chris-Yuki/ios-pipa`, commit `3f376e2`):**
+  - `xnu`: Run `52560245910`
+  - `userland`: Run `52560279947`
+  - `metal2`: Run `52560291067`
+  - `audio`: Run `52560302941`
+  - `bt`: Run `52560314346`
+- **Validation:** `python tools/validate-repo.py` passed (173 contiguous patches `0001`–`0173`, 123 series-created files replay cleanly, all Python & Shell scripts syntax OK).
 
 ---
 

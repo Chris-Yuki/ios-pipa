@@ -16,8 +16,8 @@ on:
         description: make -k (collect all compile errors in one run)
         default: "true"
       runner:
-        description: GitHub macOS runner label (macos-26 has the largest capacity pool)
-        default: "macos-26"
+        description: GitHub macOS runner label (macos-15 ships Xcode 16.0, verified with xnu-8796)
+        default: "macos-15"
   push:
     branches: [main]
     paths:
@@ -54,7 +54,7 @@ jobs:
     needs: validate
     # macOS 14 images (the last with Xcode 15) are retired on 2026-11-02. On macos-15(-intel) the oldest
     # Xcode is 16.0, whose iig emits IORPC.kernelContent: xnu 0167 backports that field.
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4

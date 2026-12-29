@@ -79,15 +79,12 @@ fastboot boot shim/out/shim-boot.img
 - **`shim` (Run `52560925272`, `67c1e3e`)**: ✅ **SUCCESS** — artifact `pipa-shim` (`Image`, `Image.gz`, `shim.elf`); already downloaded & unpacked to `shim/out/` and concatenated with stock DTB into `shim/out/kernel_with_dtb`.
 - **`bt` (Run `52560314346`, `3f376e2`)**: ✅ **SUCCESS** — artifact `sweet-bt` (`lib/libsweet-bt.dylib`); already downloaded & unpacked to `sweet-bt/`.
 - **`rootfs #6` (Run `52572868783`, `8d9149e`)**: ✅ **SUCCESS** (11m45s) on `ubuntu-latest` — artifacts uploaded (expire `2027-01-01T17:25Z`): `pipa-ipsw-adt` (ID `18168150076`, 57,794 B) & `pipa-ios16-rootfs` (ID `18165849018`, 5,489,331,570 B ≈ 5.11 GiB `ios16-root.simg.zst`).
-- **`xnu #3` (Run `52572751771`, `8d9149e`)**: ❌ **CANCELLED** (15m01s queue starvation on `macos-26`: `"The job was not acquired by Runner of type hosted even after multiple attempts"`, `"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."`; `validate` ✅ passed 173 patches `0001`–`0173`).
-- **`xnu #4` (Run `52575710576`, `d4231da`)**: ❌ **CANCELLED** (15m00s queue starvation on `macos-15`; `validate` ✅).
-- **`xnu #5` (Run `52578547302`, `9a7f563`)**: ❌ **CANCELLED** (15m01s queue starvation on `macos-26-intel`; `validate` ✅).
-- **`xnu #6` (Run `52581364820`, `145b1bd`)**: ❌ **CANCELLED** (15m01s queue starvation on `xcode-27`; `validate` ✅).
-- **`xnu #7` (Run `52586996943`, `5696a7c`) & `xnu #8` (Run `52604886226`, `5696a7c`)**: ❌ **CANCELLED** (15m01s queue starvation on `macos-26`; `validate` ✅).
-  - **Root cause (confirmed by GitHub Staff in `orgs/community/discussions/211885`):** GitHub-hosted standard macOS runners have severe peak-hour capacity starvation during **weekdays 12:00–21:00 UTC** (exact 15m00s hosted acquisition timeout before any step runs; status page still shows green). Community telemetry (3,260 public jobs) shows **00:00–06:00 UTC (08:00–14:00 CST/Beijing) had 0/463 failures**. Not a code/patch bug (`tools/validate-repo.py` passes all 173 patches).
-  - **Xcode compatibility note:** Prefer `macos-15` / `macos-15-intel` (both ship Xcode 16.0, verified with `xnu-8796` + patch `0167`); `macos-26` only ships Xcode 26.x.
-- **`xnu-retry.yml` (temporary hourly schedule)**: `.github/workflows/xnu-retry.yml` alternates `macos-15` / `macos-15-intel`. Note: because `Chris-Yuki/ios-pipa` is a fork, GitHub disables `schedule` triggers by default until enabled in Actions UI; manual `workflow_dispatch` works anytime (especially during `00:00–06:00 UTC` / Beijing `08:00–14:00`).
-- **`userland` / `metal2` / `audio`**: Defer until after `xnu` acquires a macOS runner and succeeds (first boot works with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
+- **`xnu #9` (Run `52607871450`, `32bf393`)**: ✅ **SUCCESS** (6m38s on `macos-15` / Xcode 16.0) — **ALL 173 patches (`0001`–`0173`) + `0999` + `ath11k.o` built & verified cleanly on first compile!**
+  - Artifact `xnu-kernel` (ID `18182209385`, 62.4 MB, expires `2027-03-29T20:32Z`): `kernel.development.sweet` (`18,598,208 B`, SHA-256 `ef78b822097caec927d444189ab14e755ddffecb454373dd4b2659d208f3d158`).
+  - Artifact `xnu-buildtree` (ID `18183445353`, 23.6 MB, expires `2027-01-05T20:48Z`).
+  - Verified native `pipa` strings inside binary: `SWEET TOUCH: pipa NT36532 @ SE %#x  RST=gpio%u IRQ=gpio%u` (`0171`), `SWEET HID: touch registered (%dx%d -> %dx%d, fit=%d)` (`0171`), `pipa backlight: KTZ8866 @ SE11 0x11, 11 bits: ...` (`0172`), `PM8150B FG-gen4` (`0173`), plus `ath11k` `"unified ready"` & `THE DRIVER IS UP`.
+  - Earlier runs `#2`–`#8` were only GitHub hosted macOS peak-hour queue starvation (`12:00–21:00 UTC`, Discussion `#211885`); off-peak `00:00–06:00 UTC` (Beijing `08:00–14:00`) is fastest. Temporary `xnu-retry.yml` removed and `xnu.yml` default restored to `macos-15`.
+- **`userland` / `metal2` / `audio`**: Ready to trigger next (first boot works immediately with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
 
 #### 4. Quick Resume Checklist on Another PC (Zero WSL)
 1. Clone `https://github.com/Chris-Yuki/ios-pipa` and put Android Platform Tools in `./adb/` (gitignored).
@@ -96,7 +93,7 @@ fastboot boot shim/out/shim-boot.img
    - `sweet-bt` (`52560314346`) → `sweet-bt/`
    - `pipa-ipsw-adt` (`52572868783`, ID `18168150076`) → `research/ipsw-x/` (`d22ap.adt`, `j98aap.adt`)
    - `pipa-ios16-rootfs` (`52572868783`, ID `18165849018`) → decompress `ios16-root.simg.zst` to `research/ios-root/ios16-root.simg`
-   - `xnu-kernel` (from next green `xnu` run) → `xnu/out/` (`kernel.development.sweet`)
+   - `xnu-kernel` (`52607871450`, ID `18182209385`) → `xnu/out/` (`kernel.development.sweet`)
 3. Local device dumps (gitignored — copy from previous PC's `dtb/`, `recovery/`, `research/pipa-*/`, OR re-extract via `fastboot boot recovery/OrangeFox-R12.0-Unofficial-pipa.img`):
    - `dtb/boot_unpacked/dtb` (concat `shim/out/Image.gz` + `dtb/boot_unpacked/dtb` → `shim/out/kernel_with_dtb`)
    - `research/pipa-fw/novatek_nt36532_m82_fw_csot.bin` (CSOT), `research/pipa-gpu/`, `research/pipa-wifi/` (with `bd_m82.elf`), `research/pipa-bt/`, `research/pipa-audio/`

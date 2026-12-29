@@ -49,7 +49,7 @@ def build_adt(out_adt: str, touch_fw: str, ipad_mode: bool, wifi_fw: str, bt_fw:
     cmd = [
         sys.executable, MKADT, out_adt,
         "--highmem", "--width", "1800", "--height", "2880", "--scale", scale,
-        "--gic", "0x16a00000", "--touch-fw", touch_fw,
+        "--touch-fw", touch_fw,
         "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "pipa-files.txt"),
         "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "aegir-off.txt"),
     ]

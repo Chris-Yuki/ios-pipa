@@ -84,6 +84,7 @@ fastboot boot shim/out/shim-boot.img
 - **`xnu #5` (Run `52578547302`, `9a7f563`)**: ❌ **CANCELLED** (15m01s queue starvation on `macos-26-intel`; `validate` ✅).
 - **`xnu #6` (Run `52581364820`, `145b1bd`)**: ❌ **CANCELLED** (15m01s queue starvation on `xcode-27`; `validate` ✅).
   - **Root cause (confirmed across all 5 hosted macOS labels, 2026-12-29 16:55–18:19 UTC):** `macos-15-intel` (`#2`), `macos-26` (`#3`), `macos-15` (`#4`), `macos-26-intel` (`#5`), and `xcode-27` (`#6`) all hit the exact 15m00s hosted acquisition timeout (`"The job was not acquired by Runner of type hosted even after multiple attempts"`), while `ubuntu-latest` (`validate` & `rootfs #6`) succeeds immediately. Not a code or patch error (`tools/validate-repo.py` passes all 173 patches).
+- **`xnu-retry.yml` (temporary hourly schedule)**: Added `.github/workflows/xnu-retry.yml` (`17 * * * *` UTC on `ubuntu-latest`) to alternate `macos-26` / `macos-15-intel` until `xnu.yml` succeeds on `main` (stops automatically once green; delete after `xnu-kernel` is produced).
 - **`userland` / `metal2` / `audio`**: Defer until after `xnu` acquires a macOS runner and succeeds (first boot works with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
 
 #### 4. Quick Resume Checklist on Another PC (Zero WSL)

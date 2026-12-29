@@ -1,0 +1,55 @@
+name: xnu-retry
+
+# Temporary hourly retry loop to get past GitHub-hosted macOS queue starvation.
+# Safe to delete once xnu.yml succeeds on main and produces xnu-kernel.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: xnu-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retry xnu.yml if not yet green on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Check recent xnu.yml runs on main.
+          LATEST_JSON=$(gh run list -R "$REPO" --workflow xnu.yml --branch main --limit 5 \
+            --json databaseId,status,conclusion,createdAt,event)
+          echo "$LATEST_JSON" | jq .
+
+          # If a run succeeded recently, stop retrying.
+          if echo "$LATEST_JSON" | jq -e 'any(.[]; .conclusion == "success")' >/dev/null; then
+            echo "xnu.yml already succeeded on main; nothing to do."
+            exit 0
+          fi
+
+          # If a run is already queued or in progress, wait for it.
+          if echo "$LATEST_JSON" | jq -e 'any(.[]; .status == "queued" or .status == "in_progress")' >/dev/null; then
+            echo "xnu.yml is already queued or in progress; skipping retry."
+            exit 0
+          fi
+
+          # Alternate between macos-26 (arm64) and macos-15-intel (x64) each hour.
+          HOUR=$(date -u +%H)
+          if (( 10#$HOUR % 2 == 0 )); then
+            RUNNER="macos-26"
+          else
+            RUNNER="macos-15-intel"
+          fi
+
+          echo "Dispatching xnu.yml on runner=$RUNNER"
+          gh workflow run xnu.yml -R "$REPO" --ref main -f runner="$RUNNER"

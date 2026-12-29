@@ -43,10 +43,11 @@ jobs:
             exit 0
           fi
 
-          # Alternate between macos-26 (arm64) and macos-15-intel (x64) each hour.
+          # Alternate between macos-15 (arm64) and macos-15-intel (x64) each hour.
+          # Both ship Xcode 16.0, which is verified compatible with xnu-8796 + patch 0167.
           HOUR=$(date -u +%H)
           if (( 10#$HOUR % 2 == 0 )); then
-            RUNNER="macos-26"
+            RUNNER="macos-15"
           else
             RUNNER="macos-15-intel"
           fi

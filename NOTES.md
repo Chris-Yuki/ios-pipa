@@ -95,6 +95,8 @@ fastboot boot shim/out/shim-boot.img
   - `tools/mkadt.py`: prefers `bd_m82.elf` (`pipa` CN) automatically when multiple `bd_*.elf` board files exist in `--wifi-fw`.
   - `tools/build_south_payloads.py`: supports `--firstboot`, `--ipad`, and `--reset-mg` (clears MobileGestalt cache when switching iOS ↔ iPadOS), and builds whichever of CSOT / TM touch firmware exists locally instead of failing when TM firmware is absent.
   - `tools/pipa-log-pull.py`: pure-Python zero-WSL replacement for `pipa-log-pull.sh` (auto-finds `adb/adb.exe`, pulls 4 MiB `SWEETLOG` ring from `userdata` via OrangeFox ADB, and prints bring-up summary lines).
+  - `tools/pipa-setup.py`: zero-WSL one-command CI artifact downloader (`--all` / `--download` / `--decompress` / `--check` / `--firstboot-only`), SHA-256 + Mach-O + sparse image + local device dump doctor.
+  - `tools/test-zero-wsl.py`: offline self-test suite (5/5 PASS) covering `SWEETLOG` ring wrap decoding, `mkbootimg.py` v1 round-trip, `mkadt.py` `bd_m82.elf` preference, `pipa-setup.py` validators, and cmdline <= 607 B.
 - **End-to-end packaging dry-run verified** (with real `xnu #9` kernel + `rootfs #6` ADTs + `pipa-shim` + `sweet-bt` + `sweet-audio` + `sweet-userland` + `sweet-metal2`):
   - Minimal first-boot (`d22ap.adt`, `pipa-firstboot.txt`) → `18 MiB` payload & boot image ✅
   - Full iOS 16 + Metal2 + Audio + Userland (`d22ap.adt`, `pipa-files.txt`, 22 files / 37.4 MiB) → `55 MiB` payload ✅
@@ -112,7 +114,12 @@ fastboot boot shim/out/shim-boot.img
 
 #### 4. Quick Resume Checklist on Another PC (Zero WSL)
 1. Clone `https://github.com/Chris-Yuki/ios-pipa` and put Android Platform Tools in `./adb/` (gitignored).
-2. Download ALL CI artifacts into local gitignored folders (paste-ready):
+2. Download, decompress, and verify ALL CI artifacts + local dumps in one command:
+   ```powershell
+   git pull
+   python tools\pipa-setup.py --all
+   ```
+   *(Or manually run `gh run download` if preferred:)*
    ```powershell
    gh run download 52560925272 -R Chris-Yuki/ios-pipa -n pipa-shim -D shim\out
    gh run download 52560314346 -R Chris-Yuki/ios-pipa -n sweet-bt -D sweet-bt

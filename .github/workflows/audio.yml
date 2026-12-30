@@ -7,6 +7,10 @@ name: audio
 # tools/root-files/audio-on.txt puts it on the root (see userland/README.md).
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub macOS runner label
+        default: "macos-15"
   push:
     branches: [main]
     paths:
@@ -15,7 +19,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

@@ -11,6 +11,10 @@ name: metal2
 #   SHA256SUMS
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub macOS runner label
+        default: "macos-15"
   push:
     branches: [main]
     paths:
@@ -19,7 +23,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 150
     env:
       METAL2_WORK: ${{ github.workspace }}/work/metal2

@@ -82,6 +82,7 @@ fastboot boot shim/out/shim-boot.img
   - **Hardware notes**: IMU/gyroscope sits behind Qualcomm SLPI/SSC DSP (no XNU driver yet); display refresh is currently locked at 60 Hz (`SWEET_FB_VSYNC_US = 16667` in patch `0046`).
 - **Fixes applied**:
   - Added `tools/root-files/mtl2-clients`, `tools/root-files/mtl2-env` (`SWEET_MTL2_CONSOLE=1`), and `tools/root-files/mtl2-on.txt` to enable Metal2 for compositor/desktop/wallpapers/Settings.
+  - Pre-created `501:501`-owned `/private/var/local/m2v-cache/.keep` in `mtl2-on.txt` (fixing `ShaderCache PermissionDenied` os error 13 caught in `logs/pipa-boot03-mtl2.txt` where `backboardd`/`SpringBoard`/`Preferences` failed to load Turnip).
   - Disabled `com.apple.wifip2pd` in `tools/root-files/launchd-disabled-quiet-bt.plist`.
   - Updated `tools/build_south_payloads.py` to pass `sweetgpudelay=1` (fixing the GPU boot race), load `mtl2-on.txt` in Stage 2, and support `--wallpapers` (`aegir-on.txt`).
   - Updated `.github/workflows/rootfs.yml` to cleanly support native `iPad6,7` (`20H392`) iPadOS 16.7.16 RootFS builds.

@@ -84,18 +84,21 @@ fastboot boot shim/out/shim-boot.img
   - Artifact `xnu-buildtree` (ID `18183445353`, 23.6 MB, expires `2027-01-05T20:48Z`).
   - Verified native `pipa` strings inside binary: `SWEET TOUCH: pipa NT36532 @ SE %#x  RST=gpio%u IRQ=gpio%u` (`0171`), `SWEET HID: touch registered (%dx%d -> %dx%d, fit=%d)` (`0171`), `pipa backlight: KTZ8866 @ SE11 0x11, 11 bits: ...` (`0172`), `PM8150B FG-gen4` (`0173`), plus `ath11k` `"unified ready"` & `THE DRIVER IS UP`.
   - Earlier runs `#2`–`#8` were only GitHub hosted macOS peak-hour queue starvation (`12:00–21:00 UTC`, Discussion `#211885`); off-peak `00:00–06:00 UTC` (Beijing `08:00–14:00`) is fastest. Temporary `xnu-retry.yml` removed and `xnu.yml` default restored to `macos-15`.
-- **`audio` (Run `52669070038`, `49c7418`)**: 🔄 **QUEUED/RUNNING** on `macos-15` → artifact `sweet-audio` (`HakiosAudio.driver`).
-- **`userland` (Run `52669073383`, `49c7418`)**: 🔄 **QUEUED/RUNNING** on `macos-15` → artifact `sweet-userland` (`libsweet-fix.dylib`, Mesa/GL bridge, `sweet-jbinstall`).
-- **`metal2` (Run `52669076571`, `49c7418`)**: 🔄 **QUEUED/RUNNING** on `macos-15` → artifact `sweet-metal2` (`SweetMetal2.bundle`, Turnip Vulkan, `vktest`, `m2vtest`).
+- **`audio` / `userland` / `metal2` (verified ready — zero rebuild needed!)**: `userland/` has zero changes since commit `7b74af1`, and upstream `nishant713/ios-pipa` already has valid builds from exact commit `7b74af1` (all expire `2027-02-01T17:34Z`):
+  - `sweet-audio`: `nishant713/ios-pipa` Run `41685645808` (ID `13254418650`, 10 KB) — `HakiosAudio.driver` ✅
+  - `sweet-userland`: `nishant713/ios-pipa` Run `41685645759` (ID `13253449314`, 4.0 MB) — `libsweet-fix.dylib`, Mesa/GL bridge, `sweet-jbinstall` ✅
+  - `sweet-metal2`: `nishant713/ios-pipa` Run `41685645500` (ID `13256495152`, 22.6 MB) — `SweetMetal2.bundle` (`HotMetal2` + `libvulkan_freedreno.dylib`), `vktest`, `m2vtest` ✅
+  - *(Note: all 3 were downloaded and verified end-to-end against `tools/root-files/pipa-files.txt` in full dry-runs below; our fork's `audio`/`userland`/`metal2` workflows also gained optional `runner` inputs in `6a8bec1` for future custom edits.)*
 
 #### 3b. Offline Verification & Next-Stage Hardware Notes (2026-12-30)
 - **Zero-WSL tooling updates:**
   - `tools/mkadt.py`: prefers `bd_m82.elf` (`pipa` CN) automatically when multiple `bd_*.elf` board files exist in `--wifi-fw`.
   - `tools/build_south_payloads.py`: supports `--firstboot`, `--ipad`, and `--reset-mg` (clears MobileGestalt cache when switching iOS ↔ iPadOS), and builds whichever of CSOT / TM touch firmware exists locally instead of failing when TM firmware is absent.
   - `tools/pipa-log-pull.py`: pure-Python zero-WSL replacement for `pipa-log-pull.sh` (auto-finds `adb/adb.exe`, pulls 4 MiB `SWEETLOG` ring from `userdata` via OrangeFox ADB, and prints bring-up summary lines).
-- **End-to-end packaging dry-run verified** (with real `xnu #9` kernel + `rootfs #6` ADTs + `pipa-shim` + `sweet-bt`):
-  - `d22ap.adt` (`D22AP` / `iPhone10,3`, `artwork-device-subtype=2436`, P3→sRGB) → `dry-firstboot.img` (~18 MiB) ✅
-  - `j98aap.adt` (`J98aAP` / `iPad6,7`, `artwork-device-subtype=2732`, sRGB, `@2x` = 900×1440 pt; no `/product/haptics`) → `dry-ipados.bin` (~18 MiB) ✅ (pass `--reset-mg` on first iOS→iPadOS switch so MobileGestalt rebuilds).
+- **End-to-end packaging dry-run verified** (with real `xnu #9` kernel + `rootfs #6` ADTs + `pipa-shim` + `sweet-bt` + `sweet-audio` + `sweet-userland` + `sweet-metal2`):
+  - Minimal first-boot (`d22ap.adt`, `pipa-firstboot.txt`) → `18 MiB` payload & boot image ✅
+  - Full iOS 16 + Metal2 + Audio + Userland (`d22ap.adt`, `pipa-files.txt`, 22 files / 37.4 MiB) → `55 MiB` payload ✅
+  - Full iPadOS + Metal2 + Audio + Userland (`j98aap.adt`, `J98aAP`/`iPad6,7`, `@2x` = 900×1440 pt, `mgcache-reset.txt`, 22 files / 37.4 MiB) → `55 MiB` payload ✅
 - **Quad speakers hardware map (for future XNU patch `0174`, verified from `pipa` Linux/WOA drivers):**
   - `pipa` uses **4× Awinic `AW88261`** (chip ID `0x2113`, 8-bit reg / 16-bit BE value, TDM, firmware `aw88230_2113_pipa.bin`), NOT `apollo`'s CS35L41:
     - `QUP0 SE1` (GPIO 4 SDA / GPIO 5 SCL): `0x36` (`pr`, ch 0, rx slot 1, RST GPIO 144), `0x37` (`sl`, ch 1, rx slot 1, RST GPIO 62)
@@ -104,23 +107,33 @@ fastboot boot shim/out/shim-boot.img
 
 #### 4. Quick Resume Checklist on Another PC (Zero WSL)
 1. Clone `https://github.com/Chris-Yuki/ios-pipa` and put Android Platform Tools in `./adb/` (gitignored).
-2. Download CI artifacts from GitHub Actions into local gitignored folders:
-   - `pipa-shim` (`52560925272`) → `shim/out/` (`Image.gz`)
-   - `sweet-bt` (`52560314346`) → `sweet-bt/`
-   - `pipa-ipsw-adt` (`52572868783`, ID `18168150076`) → `research/ipsw-x/` (`d22ap.adt`, `j98aap.adt`)
-   - `pipa-ios16-rootfs` (`52572868783`, ID `18165849018`) → decompress `ios16-root.simg.zst` to `research/ios-root/ios16-root.simg`
-   - `xnu-kernel` (`52607871450`, ID `18182209385`) → `xnu/out/` (`kernel.development.sweet`)
-   - Optional full-stack artifacts (`pipa-files.txt`): `sweet-audio` (`52669070038`) → `sweet-audio/`, `sweet-userland` (`52669073383`) → `sweet-userland/`, `sweet-metal2` (`52669076571`) → `sweet-metal2/`
+2. Download ALL CI artifacts into local gitignored folders (paste-ready):
+   ```powershell
+   gh run download 52560925272 -R Chris-Yuki/ios-pipa -n pipa-shim -D shim\out
+   gh run download 52560314346 -R Chris-Yuki/ios-pipa -n sweet-bt -D sweet-bt
+   gh run download 52572868783 -R Chris-Yuki/ios-pipa -n pipa-ipsw-adt -D research\ipsw-x
+   gh run download 52572868783 -R Chris-Yuki/ios-pipa -n pipa-ios16-rootfs -D research\ios-root
+   gh run download 52607871450 -R Chris-Yuki/ios-pipa -n xnu-kernel -D xnu\out
+   gh run download 41685645808 -R nishant713/ios-pipa -n sweet-audio -D sweet-audio
+   gh run download 41685645759 -R nishant713/ios-pipa -n sweet-userland -D sweet-userland
+   gh run download 41685645500 -R nishant713/ios-pipa -n sweet-metal2 -D sweet-metal2
+   zstd -d research\ios-root\ios16-root.simg.zst -o research\ios-root\ios16-root.simg
+   ```
 3. Local device dumps (gitignored — copy from previous PC's `dtb/`, `recovery/`, `research/pipa-*/`, OR re-extract via `fastboot boot recovery/OrangeFox-R12.0-Unofficial-pipa.img`):
-   - `dtb/boot_unpacked/dtb` (concat `shim/out/Image.gz` + `dtb/boot_unpacked/dtb` → `shim/out/kernel_with_dtb`)
+   - `dtb/boot_unpacked/dtb` (auto-concatenated with `shim/out/Image.gz` → `shim/out/kernel_with_dtb` by `build_south_payloads.py`)
    - `research/pipa-fw/novatek_nt36532_m82_fw_csot.bin` (CSOT), `research/pipa-gpu/`, `research/pipa-wifi/` (with `bd_m82.elf`), `research/pipa-bt/`, `research/pipa-audio/`
-4. Flash rootfs once (wipes Android `userdata`) and first-boot iOS 16:
+4. Flash rootfs once (wipes Android `userdata`) and boot:
    ```powershell
    adb\fastboot.exe flash -S 512M userdata research\ios-root\ios16-root.simg
+   # Stage 1: Minimal software-UI first boot (safest bring-up)
    python tools\build_south_payloads.py --firstboot
    adb\fastboot.exe boot shim\out\pipa-firstboot-csot.img
+   # Stage 2: Full Metal2 (Turnip GPU) + Audio + Userland + iPadOS tablet mode
+   python tools\build_south_payloads.py --ipad --reset-mg
+   adb\fastboot.exe boot shim\out\pipa-ipados-csot.img
+   # Pull kernel logs anytime from OrangeFox recovery:
+   python tools\pipa-log-pull.py logs\pipa-boot01.txt
    ```
-   *(Or after first boot succeeds, pack full Metal2 + Audio + iPadOS mode with `python tools\build_south_payloads.py --ipad --reset-mg` and `adb\fastboot.exe boot shim\out\pipa-ipados-csot.img`; pull logs from OrangeFox via `python tools\pipa-log-pull.py logs\pipa-boot01.txt`.)*
 
 ---
 

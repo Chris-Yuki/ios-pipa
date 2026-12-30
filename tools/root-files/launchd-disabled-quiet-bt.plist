@@ -20,5 +20,7 @@
 	<true/>
 	<key>com.apple.voicemail.vmd</key>
 	<true/>
+	<key>com.apple.wifip2pd</key>
+	<true/>
 </dict>
 </plist>

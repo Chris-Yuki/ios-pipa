@@ -28,8 +28,8 @@ CMDLINE_TEMPLATE = (
     "debug=0xc serial=3 cpumask=0xf1 keepsyms=1 -noprogress rd=ufsroot0 "
     "unentitled_ios_sim_launch=1 wdt=-1 ufsrw=1 rootrw=1 launchd_unsecure_cache=1 "
     "ufslogsecs=1 sweetfb_hz=60 sweetfb_fit=0 sweetfb_noconsole=1 sweetfb_stats=0 "
-    "sweetwifi=12 sweetbt=6 sweetgpu=21 sweetgpukeep=1 sweetgpulevel=6 sweetmtl=2 "
-    "sweetsample=- sweetnull=backboardd,SpringBoard,bluetoothd,BlueTool,mediaserverd,com.apple.WebKit,VTDecoderXPCServ "
+    "sweetwifi=12 sweetbt=6 sweetgpu=21 sweetgpudelay=1 sweetgpukeep=1 sweetgpulevel=6 sweetmtl=2 "
+    "sweetsample=- sweetnull=backboardd,SpringBoard,bluetoothd,BlueTool,mediaserverd "
     "sweetinject=/usr/local/lib/libsweet-bt.dylib:bluetoothd,BlueTool "
     "sweettouch=1 sweettouchtlmm=0x0f500000 sweettouchrst=33 sweettouchirq=39 "
     "sweettouchbuf=0x125800 sweettouchdelay=0 {fw_arg}"
@@ -60,6 +60,7 @@ def build_adt(
     ipad_mode: bool,
     firstboot: bool,
     reset_mg: bool,
+    wallpapers: bool,
     wifi_fw: str,
     bt_fw: str,
     gpu_dir: str,
@@ -67,12 +68,15 @@ def build_adt(
     os.makedirs(os.path.dirname(out_adt), exist_ok=True)
     scale = "2" if ipad_mode else "3"
     overlay = "pipa-firstboot.txt" if firstboot else "pipa-files.txt"
+    aegir = "aegir-on.txt" if (wallpapers and not firstboot) else "aegir-off.txt"
     cmd = [
         sys.executable, MKADT, out_adt,
         "--highmem", "--width", "1800", "--height", "2880", "--scale", scale,
         "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", overlay),
-        "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "aegir-off.txt"),
+        "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", aegir),
     ]
+    if not firstboot:
+        cmd += ["--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "mtl2-on.txt")]
     if reset_mg:
         cmd += ["--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "mgcache-reset.txt")]
     if touch_fw and os.path.exists(touch_fw):
@@ -144,6 +148,7 @@ def main() -> None:
     parser.add_argument("--ipad", action="store_true", help="Build iPadOS tablet mode (2x scale, j98aap.adt)")
     parser.add_argument("--firstboot", action="store_true", help="Minimal software-UI first-boot image (pipa-firstboot.txt, no GPU/userland/audio needed)")
     parser.add_argument("--reset-mg", action="store_true", help="Clear MobileGestalt cache once (use when switching iOS <-> iPadOS)")
+    parser.add_argument("--wallpapers", action="store_true", help="Re-enable AegirPoster live wallpaper extension (uses aegir-on.txt instead of aegir-off.txt)")
     parser.add_argument("--kernel", default=None, help="Path to compiled XNU Mach-O kernel")
     args = parser.parse_args()
 
@@ -167,17 +172,17 @@ def main() -> None:
     variants: list[tuple[str, str, str, str]] = []
 
     if has_csot:
-        build_adt(adt_csot, touch_csot, args.ipad, args.firstboot, args.reset_mg, wifi_fw, bt_fw, gpu_dir)
+        build_adt(adt_csot, touch_csot, args.ipad, args.firstboot, args.reset_mg, args.wallpapers, wifi_fw, bt_fw, gpu_dir)
         variants.append((f"payload-{prefix}-nofw.bin", f"pipa-{prefix}-nofw.img", adt_csot, "sweettouchfw=0"))
         variants.append((f"payload-{prefix}-csot.bin", f"pipa-{prefix}-csot.img", adt_csot, "sweettouchfw=1"))
     if has_tm:
-        build_adt(adt_tm, touch_tm, args.ipad, args.firstboot, args.reset_mg, wifi_fw, bt_fw, gpu_dir)
+        build_adt(adt_tm, touch_tm, args.ipad, args.firstboot, args.reset_mg, args.wallpapers, wifi_fw, bt_fw, gpu_dir)
         if not has_csot:
             variants.append((f"payload-{prefix}-nofw.bin", f"pipa-{prefix}-nofw.img", adt_tm, "sweettouchfw=0"))
         variants.append((f"payload-{prefix}-tm.bin", f"pipa-{prefix}-tm.img", adt_tm, "sweettouchfw=1"))
     if not has_csot and not has_tm:
         print("Warning: no NT36532 touch firmware found in research/pipa-fw/; building nofw image only.")
-        build_adt(adt_csot, None, args.ipad, args.firstboot, args.reset_mg, wifi_fw, bt_fw, gpu_dir)
+        build_adt(adt_csot, None, args.ipad, args.firstboot, args.reset_mg, args.wallpapers, wifi_fw, bt_fw, gpu_dir)
         variants.append((f"payload-{prefix}-nofw.bin", f"pipa-{prefix}-nofw.img", adt_csot, "sweettouchfw=0"))
 
     for pl_name, img_name, adt, fw_arg in variants:

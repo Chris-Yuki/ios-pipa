@@ -93,23 +93,34 @@ jobs:
             python3 tools/remotezip.py "$URL" "$dmg" "$IPSWDIR"
           done
 
-          python3 tools/remotezip.py "$URL" DeviceTree.d22ap.im4p "$IPSWDIR"
-          ipsw img4 im4p extract "$IPSWDIR/Firmware/all_flash/DeviceTree.d22ap.im4p" -o "$ADTDIR/d22ap.adt"
-          ls -lh "$ADTDIR/d22ap.adt"
+          echo "Main IPSW: DEVICE=$DEVICE BUILD=$BUILD"
+          if [ "$DEVICE" = "iPhone10,3" ]; then
+            python3 tools/remotezip.py "$URL" DeviceTree.d22ap.im4p "$IPSWDIR" || true
+            if [ -f "$IPSWDIR/Firmware/all_flash/DeviceTree.d22ap.im4p" ]; then
+              ipsw img4 im4p extract "$IPSWDIR/Firmware/all_flash/DeviceTree.d22ap.im4p" -o "$ADTDIR/d22ap.adt"
+            fi
+          fi
+          if [ "$DEVICE" = "iPad6,7" ]; then
+            python3 tools/remotezip.py "$URL" DeviceTree.j98aap.im4p "$IPSWDIR" || true
+            if [ -f "$IPSWDIR/Firmware/all_flash/DeviceTree.j98aap.im4p" ]; then
+              ipsw img4 im4p extract "$IPSWDIR/Firmware/all_flash/DeviceTree.j98aap.im4p" -o "$ADTDIR/j98aap.adt"
+            fi
+          fi
 
           IPAD_DEV="${{ inputs.ipad_device }}"
           IPAD_BLD="${{ inputs.ipad_build }}"
-          if [ -n "$IPAD_DEV" ] && [ -n "$IPAD_BLD" ]; then
+          if [ -n "$IPAD_DEV" ] && [ -n "$IPAD_BLD" ] && { [ "$IPAD_DEV" != "$DEVICE" ] || [ "$IPAD_BLD" != "$BUILD" ]; }; then
             IPAD_URL=$(curl -sfL "https://api.ipsw.me/v4/ipsw/$IPAD_DEV/$IPAD_BLD" | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])' || true)
             if [ -n "$IPAD_URL" ]; then
               mkdir -p /tmp/ipad_work
               python3 tools/remotezip.py "$IPAD_URL" DeviceTree.j98aap.im4p /tmp/ipad_work || true
               if [ -f /tmp/ipad_work/Firmware/all_flash/DeviceTree.j98aap.im4p ]; then
                 ipsw img4 im4p extract /tmp/ipad_work/Firmware/all_flash/DeviceTree.j98aap.im4p -o "$ADTDIR/j98aap.adt"
-                ls -lh "$ADTDIR/j98aap.adt"
               fi
             fi
           fi
+          echo "Extracted ADTs for DEVICE=$DEVICE BUILD=$BUILD:"
+          ls -lh "$ADTDIR"
 
       - name: Build HFS+ iOS root, apply tweaks, and compress sparse image
         run: |

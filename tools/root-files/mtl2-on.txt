@@ -1,0 +1,3 @@
+# Enable SweetMetal2 (Turnip Adreno 650) for compositor, desktop, wallpapers, and Settings + console logging
+/private/var/local/mtl2-clients=tools/root-files/mtl2-clients 0:0:0644
+/private/var/local/mtl2-env=tools/root-files/mtl2-env 0:0:0644

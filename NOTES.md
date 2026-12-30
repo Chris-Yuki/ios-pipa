@@ -60,6 +60,34 @@ fastboot boot shim/out/shim-boot.img
 
 ---
 
+### >>> 2026-12-30 Real-Hardware Milestone: iOS/iPadOS 16.7.16 BOOTED on Xiaomi Pad 6 (`pipa`) <<<
+
+#### Stage 1 First Boot (`pipa-firstboot-csot.img`) — ✅ HOME SCREEN ON FIRST TRY
+- Flashed `ios16-root.simg` (iOS 16.7.16 / `20H392`, `iPhone10,3`, 11.31 GiB sparse → 16.00 GiB HFS+) to `userdata` (`-S 512M`, 24/24 chunks, 289.5 s).
+- Booted `shim/out/pipa-firstboot-csot.img` cleanly via `fastboot boot` → verbose kernel text → Apple logo → iOS 16.7.16 SpringBoard.
+- `SWEETLOG` verified (`logs/pipa-boot01-firstboot.txt`, 9,170 lines, gitignored):
+  - **NT36532 touch (`0171`)**: `trim id 20 00 03 32 65 03`, CSOT FW `v0x12` (16 partitions), full `1800×2880` coordinate range (up to `y=2871`); touch works on screen.
+  - **KTZ8866 backlight (`0172`)**: `KTZ8866 @ SE11 0x11, 11 bits: firmware left it on at 1009 of 2047 (49%)`; brightness slider works.
+  - **PM8150B battery (`0173`)**: `PM8150B FG-gen4, 53% 3894mV -35mA external=1 charging=1`.
+  - **QCA6390 Wi-Fi (`0128` + `bd_m82.elf`)**: up and scanning (21 APs heard at 2.4 GHz).
+  - **Bluetooth (`sweetbt`)**: `QCA SoC 0x400a0200`, `htbtfw20.tlv`/`htnv20.bin`, `THE RADIO IS UP for iOS`, BLE scan active.
+  - **Buttons**: power (`0x30`) and volume (`0xea`) events registered cleanly.
+
+#### Stage 2 iPadOS Mode (`pipa-ipados-csot.img`) — ✅ SPLIT-VIEW SETTINGS, REAL BATTERY (49%), BT SCANNING
+- Booted `shim/out/pipa-ipados-csot.img` cleanly in 1.7 s via `fastboot boot` into iPadOS split-view Settings (user photo confirmed real 49% battery and real nearby BT devices discovered).
+- `SWEETLOG` findings (`logs/pipa-boot02-ipados.txt`, 12,479 lines, gitignored):
+  - **Adreno 650 GPU + Metal2 backend ALL initialized cleanly on `pipa`**: 587 MHz, GMU FW, SQE `0x114`, TrustZone ZAP shader authenticated, self-test `0x5eed600d`, `SweetGPU` registered, `SweetAccelerator (MetalPluginName SweetMetal2)` published!
+  - **Root cause of Stage 2 lag**: default `sweetgpudelay=15` caused `backboardd` to start before `SweetAccelerator` existed (`IOAcceleratorES -> 0 found`), so the compositor fell back to CPU rendering; missing `/var/local/mtl2-clients` also kept `SpringBoard`/`PosterBoard`/`Preferences` off Metal2; and `com.apple.wifip2pd` crash-looped every ~2 s.
+  - **Root cause of missing iPad virtual keyboard (only `↩ ↪ 📋` bar), Accessibility Settings crash (`Preferences sig 11 pc=0x0`), and black wallpaper**: `iPhone10,3` rootfs spoofed as `iPad6,7` + `aegir-off.txt` disabling `AegirPoster.appex`.
+  - **Hardware notes**: IMU/gyroscope sits behind Qualcomm SLPI/SSC DSP (no XNU driver yet); display refresh is currently locked at 60 Hz (`SWEET_FB_VSYNC_US = 16667` in patch `0046`).
+- **Fixes applied**:
+  - Added `tools/root-files/mtl2-clients`, `tools/root-files/mtl2-env` (`SWEET_MTL2_CONSOLE=1`), and `tools/root-files/mtl2-on.txt` to enable Metal2 for compositor/desktop/wallpapers/Settings.
+  - Disabled `com.apple.wifip2pd` in `tools/root-files/launchd-disabled-quiet-bt.plist`.
+  - Updated `tools/build_south_payloads.py` to pass `sweetgpudelay=1` (fixing the GPU boot race), load `mtl2-on.txt` in Stage 2, and support `--wallpapers` (`aegir-on.txt`).
+  - Updated `.github/workflows/rootfs.yml` to cleanly support native `iPad6,7` (`20H392`) iPadOS 16.7.16 RootFS builds.
+
+---
+
 ### >>> 2026-12-30 Handover & Latest Progress (Zero-WSL Cloud Bring-Up for Xiaomi Pad 6 `pipa`) <<<
 
 #### 1. Verified Target Hardware (from real `pipa` CN unit via OrangeFox `dmesg`)

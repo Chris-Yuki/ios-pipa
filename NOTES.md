@@ -87,6 +87,13 @@ fastboot boot shim/out/shim-boot.img
   - Updated `tools/build_south_payloads.py` to pass `sweetgpudelay=1` (fixing the GPU boot race), load `mtl2-on.txt` in Stage 2, and support `--wallpapers` (`aegir-on.txt`).
   - Updated `.github/workflows/rootfs.yml` to cleanly support native `iPad6,7` (`20H392`) iPadOS 16.7.16 RootFS builds.
 
+#### Stage 2b (Adreno 650 Metal2 Live) & Native `iPad6,7` RootFS
+- **`logs/pipa-boot04-mtl2-live.txt` (8,193 lines, 0 crashes, 0 missing selectors):** `Turnip Adreno (TM) 650` initialized cleanly and ran live in `backboardd` (379 ms, window `0x100000000`), `SpringBoard` (1388 ms, window `0x200000000`), and `Preferences` (1347 ms, window `0x300000000`).
+- **Animation-only flicker root cause:** static screens and CPU-rendered boots did not flicker; `TU_DEBUG=sysmem` did not fix it and froze Settings (reverted). Real DTB `cont_splash_region@9c000000` is `0x2300000` (35 MiB), smaller than `SWEET FLIP`'s 3×20.8 MB frames (62.5 MB), leaving dual-DSI `VIG0`+`VIG1` on single-buffer copies without `0170` Turnip↔FB fence sync.
+- **Native `iPad6,7` iPadOS 16.7.16 (`20H392`) RootFS (`rootfs #7`, Run `52763492216`, `50dd90f`):** built Artifact `18247217191` (4.61 GiB `.simg.zst` → 10.43 GiB sparse → 16.00 GiB raw, 23,303 chunks) + `j98aap.adt` (`18245684310`); flashed to `userdata` (22/22 chunks, 267 s) and booted cleanly with `pipa-ipados-csot.img`.
+- **Next engineering roadmap for resuming `ios-pipa`:** (1) dual-DSI `VIG0`+`VIG1` hardware flip / Turnip↔FB sync patch; (2) quad `AW88261` speaker driver (`0174`); (3) 120/144 Hz DSI + VSync; (4) SLPI/SSC IMU orientation.
+- **Note (2026-12-30):** User switched tablet temporarily back to stock MIUI 14 CN (`V14.0.10.0.TMZCNXM`, `anti: 1`) + ReSukiSU (`4.19` MIUI kernel) while keeping BL unlocked (`unlocked: yes`); `ios-pipa` artifacts remain archived locally (gitignored) for future testing.
+
 ---
 
 ### >>> 2026-12-30 Handover & Latest Progress (Zero-WSL Cloud Bring-Up for Xiaomi Pad 6 `pipa`) <<<

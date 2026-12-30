@@ -104,6 +104,11 @@ fastboot boot shim/out/shim-boot.img
     - `QUP0 SE1` (GPIO 4 SDA / GPIO 5 SCL): `0x36` (`pr`, ch 0, rx slot 1, RST GPIO 144), `0x37` (`sl`, ch 1, rx slot 1, RST GPIO 62)
     - `QUP0 SE3` (GPIO 119 SDA / GPIO 120 SCL): `0x34` (`pl`, ch 2, rx slot 0, RST GPIO 6), `0x35` (`sr`, ch 3, rx slot 0, RST GPIO 78)
   - `sweet-audio` (`HakiosAudio.driver`) still unblocks `mediaserverd` and BT audio immediately without `0174`.
+- **Pre-firstboot XNU driver audit (no `apollo` blockers on `pipa`):**
+  - `SweetFramebuffer.cpp`: natively passes through `1800×2880` (`fWidth > 1125` bypasses phone crop/scale; `fOffX=0`, `fOffY=0`, `fFit=false`, aligned with `0171` `SweetHID.cpp`).
+  - `sweet_display.c`: gracefully falls back to framebuffer copy when 3×20 MiB frames exceed 35 MiB reservation, while `sweet_fb_probe()` logs live dual-DSI DPU pipes on boot 1.
+  - `sweet_ufs.c`: resolves `"userdata"` dynamically by GPT partition name on LUN 0 (no hardcoded `sda31`/`sda34`).
+  - `sweet_keys.c`: PON power/vol-down + auto-probed SM8250 PM8150 GPIO6 (`0x0c5`) vol-up.
 
 #### 4. Quick Resume Checklist on Another PC (Zero WSL)
 1. Clone `https://github.com/Chris-Yuki/ios-pipa` and put Android Platform Tools in `./adb/` (gitignored).

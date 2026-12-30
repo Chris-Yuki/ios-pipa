@@ -13,6 +13,17 @@ MKPAYLOAD = os.path.join(REPO_ROOT, "tools", "mkpayload.py")
 MKBOOTIMG = os.path.join(REPO_ROOT, "tools", "mkbootimg.py")
 WIFI_MAC = "cc:42:10:b1:a0:a0"
 
+FIRSTBOOT_CMDLINE_TEMPLATE = (
+    "debug=0xc serial=3 cpumask=0xf1 keepsyms=1 -noprogress rd=ufsroot0 "
+    "unentitled_ios_sim_launch=1 wdt=-1 ufsrw=1 rootrw=1 launchd_unsecure_cache=1 "
+    "ufslogsecs=1 sweetfb_hz=60 sweetfb_fit=0 sweetfb_noconsole=1 sweetfb_stats=0 "
+    "sweetwifi=12 sweetbt=6 sweetsample=- "
+    "sweetnull=backboardd,SpringBoard,bluetoothd,BlueTool,mediaserverd "
+    "sweetinject=/usr/local/lib/libsweet-bt.dylib:bluetoothd,BlueTool "
+    "sweettouch=1 sweettouchtlmm=0x0f500000 sweettouchrst=33 sweettouchirq=39 "
+    "sweettouchbuf=0x125800 sweettouchdelay=0 {fw_arg}"
+)
+
 CMDLINE_TEMPLATE = (
     "debug=0xc serial=3 cpumask=0xf1 keepsyms=1 -noprogress rd=ufsroot0 "
     "unentitled_ios_sim_launch=1 wdt=-1 ufsrw=1 rootrw=1 launchd_unsecure_cache=1 "
@@ -43,23 +54,36 @@ def find_kernel(explicit: str | None) -> str:
     )
 
 
-def build_adt(out_adt: str, touch_fw: str, ipad_mode: bool, wifi_fw: str, bt_fw: str, gpu_dir: str) -> None:
+def build_adt(
+    out_adt: str,
+    touch_fw: str | None,
+    ipad_mode: bool,
+    firstboot: bool,
+    reset_mg: bool,
+    wifi_fw: str,
+    bt_fw: str,
+    gpu_dir: str,
+) -> None:
     os.makedirs(os.path.dirname(out_adt), exist_ok=True)
     scale = "2" if ipad_mode else "3"
+    overlay = "pipa-firstboot.txt" if firstboot else "pipa-files.txt"
     cmd = [
         sys.executable, MKADT, out_adt,
         "--highmem", "--width", "1800", "--height", "2880", "--scale", scale,
-        "--touch-fw", touch_fw,
-        "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "pipa-files.txt"),
+        "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", overlay),
         "--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "aegir-off.txt"),
     ]
+    if reset_mg:
+        cmd += ["--files-from", os.path.join(REPO_ROOT, "tools", "root-files", "mgcache-reset.txt")]
+    if touch_fw and os.path.exists(touch_fw):
+        cmd += ["--touch-fw", touch_fw]
     if ipad_mode:
         cmd += ["--product-adt", os.path.join(REPO_ROOT, "research", "ipsw-x", "j98aap.adt")]
     if os.path.isdir(wifi_fw):
         cmd += ["--wifi-fw", wifi_fw, "--wifi-mac", WIFI_MAC]
     if os.path.isdir(bt_fw):
         cmd += ["--bt-fw", bt_fw]
-    if os.path.exists(os.path.join(gpu_dir, "a650_gmu.bin")):
+    if not firstboot and os.path.exists(os.path.join(gpu_dir, "a650_gmu.bin")):
         cmd += [
             "--gmu-fw", os.path.join(gpu_dir, "a650_gmu.bin"),
             "--sqe-fw", os.path.join(gpu_dir, "a650_sqe.fw"),
@@ -118,11 +142,13 @@ def run_mkbootimg(pl_name: str, img_name: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build pipa payloads and fastboot boot images")
     parser.add_argument("--ipad", action="store_true", help="Build iPadOS tablet mode (2x scale, j98aap.adt)")
+    parser.add_argument("--firstboot", action="store_true", help="Minimal software-UI first-boot image (pipa-firstboot.txt, no GPU/userland/audio needed)")
+    parser.add_argument("--reset-mg", action="store_true", help="Clear MobileGestalt cache once (use when switching iOS <-> iPadOS)")
     parser.add_argument("--kernel", default=None, help="Path to compiled XNU Mach-O kernel")
     args = parser.parse_args()
 
     kernel = find_kernel(args.kernel)
-    tag = "ipados" if args.ipad else "quiet"
+    tag = "firstboot" if args.firstboot else ("ipados" if args.ipad else "quiet")
     out_dir = os.path.join(REPO_ROOT, "shim", "out")
     adt_csot = os.path.join(out_dir, f"pipa-{tag}.adt")
     adt_tm = os.path.join(out_dir, f"pipa-{tag}-tm.adt")
@@ -132,21 +158,32 @@ def main() -> None:
     bt_fw = os.path.join(REPO_ROOT, "research", "pipa-bt")
     gpu_dir = os.path.join(REPO_ROOT, "research", "pipa-gpu")
 
+    has_csot = os.path.exists(touch_csot)
+    has_tm = os.path.exists(touch_tm)
     print(f"Using kernel: {kernel}")
-    build_adt(adt_csot, touch_csot, args.ipad, wifi_fw, bt_fw, gpu_dir)
-    build_adt(adt_tm, touch_tm, args.ipad, wifi_fw, bt_fw, gpu_dir)
 
-    prefix = "ipados" if args.ipad else "clean"
-    variants = [
-        (f"payload-{prefix}-nofw.bin", f"pipa-{prefix}-nofw.img", adt_csot, "sweettouchfw=0"),
-        (f"payload-{prefix}-csot.bin", f"pipa-{prefix}-csot.img", adt_csot, "sweettouchfw=1"),
-        (f"payload-{prefix}-tm.bin",   f"pipa-{prefix}-tm.img",   adt_tm,   "sweettouchfw=1"),
-    ]
+    prefix = "firstboot" if args.firstboot else ("ipados" if args.ipad else "clean")
+    template = FIRSTBOOT_CMDLINE_TEMPLATE if args.firstboot else CMDLINE_TEMPLATE
+    variants: list[tuple[str, str, str, str]] = []
+
+    if has_csot:
+        build_adt(adt_csot, touch_csot, args.ipad, args.firstboot, args.reset_mg, wifi_fw, bt_fw, gpu_dir)
+        variants.append((f"payload-{prefix}-nofw.bin", f"pipa-{prefix}-nofw.img", adt_csot, "sweettouchfw=0"))
+        variants.append((f"payload-{prefix}-csot.bin", f"pipa-{prefix}-csot.img", adt_csot, "sweettouchfw=1"))
+    if has_tm:
+        build_adt(adt_tm, touch_tm, args.ipad, args.firstboot, args.reset_mg, wifi_fw, bt_fw, gpu_dir)
+        if not has_csot:
+            variants.append((f"payload-{prefix}-nofw.bin", f"pipa-{prefix}-nofw.img", adt_tm, "sweettouchfw=0"))
+        variants.append((f"payload-{prefix}-tm.bin", f"pipa-{prefix}-tm.img", adt_tm, "sweettouchfw=1"))
+    if not has_csot and not has_tm:
+        print("Warning: no NT36532 touch firmware found in research/pipa-fw/; building nofw image only.")
+        build_adt(adt_csot, None, args.ipad, args.firstboot, args.reset_mg, wifi_fw, bt_fw, gpu_dir)
+        variants.append((f"payload-{prefix}-nofw.bin", f"pipa-{prefix}-nofw.img", adt_csot, "sweettouchfw=0"))
 
     for pl_name, img_name, adt, fw_arg in variants:
         pl_path = os.path.join(out_dir, pl_name)
         img_path = os.path.join(out_dir, img_name)
-        cmdline = CMDLINE_TEMPLATE.format(fw_arg=fw_arg)
+        cmdline = template.format(fw_arg=fw_arg)
         print(f"\n=== Building {pl_name} (length {len(cmdline)} / max 607) ===")
         assert len(cmdline) <= 607, f"Cmdline too long: {len(cmdline)}"
 
@@ -164,11 +201,12 @@ def main() -> None:
         print(f"Successfully generated {img_name}: {os.path.getsize(img_path)} bytes")
 
     boot_img = f"pipa-{prefix}-boot.img"
+    default_img = f"pipa-{prefix}-csot.img" if (args.firstboot and has_csot) else f"pipa-{prefix}-nofw.img"
     shutil.copyfile(
-        os.path.join(out_dir, f"pipa-{prefix}-nofw.img"),
+        os.path.join(out_dir, default_img),
         os.path.join(out_dir, boot_img),
     )
-    print(f"Updated {boot_img} as well.")
+    print(f"Updated {boot_img} from {default_img}.")
     print("\nALL BOOT IMAGES SUCCESSFULLY BUILT!")
 
 

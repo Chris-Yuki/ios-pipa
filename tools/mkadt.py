@@ -407,6 +407,11 @@ if __name__ == '__main__':
                 picked['board'] = sys.argv[sys.argv.index('--wifi-board') + 1]
             elif len(boards) == 1:
                 picked['board'] = os.path.join(where, boards[0])
+            elif 'bd_m82.elf' in [n.lower() for n in boards]:
+                # Xiaomi Pad 6 (pipa / M82) CN board calibration file
+                picked['board'] = os.path.join(where, [n for n in boards if n.lower() == 'bd_m82.elf'][0])
+                print('Wi-Fi board: several there; bd_m82.elf (pipa) taken; --wifi-board FILE for another',
+                      file=sys.stderr)
             elif 'bd_j3sgl.elf' in [n.lower() for n in boards]:
                 # the modem partition carries the board files of several Xiaomi phones; apollo is J3S, and
                 # j3sgl its global version (bd_j3s.elf: China, the Redmi K30S Ultra; bd_j3sin.elf: India)

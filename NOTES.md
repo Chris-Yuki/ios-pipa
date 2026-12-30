@@ -84,7 +84,23 @@ fastboot boot shim/out/shim-boot.img
   - Artifact `xnu-buildtree` (ID `18183445353`, 23.6 MB, expires `2027-01-05T20:48Z`).
   - Verified native `pipa` strings inside binary: `SWEET TOUCH: pipa NT36532 @ SE %#x  RST=gpio%u IRQ=gpio%u` (`0171`), `SWEET HID: touch registered (%dx%d -> %dx%d, fit=%d)` (`0171`), `pipa backlight: KTZ8866 @ SE11 0x11, 11 bits: ...` (`0172`), `PM8150B FG-gen4` (`0173`), plus `ath11k` `"unified ready"` & `THE DRIVER IS UP`.
   - Earlier runs `#2`–`#8` were only GitHub hosted macOS peak-hour queue starvation (`12:00–21:00 UTC`, Discussion `#211885`); off-peak `00:00–06:00 UTC` (Beijing `08:00–14:00`) is fastest. Temporary `xnu-retry.yml` removed and `xnu.yml` default restored to `macos-15`.
-- **`userland` / `metal2` / `audio`**: Ready to trigger next (first boot works immediately with software UI + `pipa-firstboot.txt`; `userland`/`metal2`/`audio` can be hot-injected via `sweet_files` later without reflashing `userdata`).
+- **`audio` (Run `52669070038`, `49c7418`)**: 🔄 **QUEUED/RUNNING** on `macos-15` → artifact `sweet-audio` (`HakiosAudio.driver`).
+- **`userland` (Run `52669073383`, `49c7418`)**: 🔄 **QUEUED/RUNNING** on `macos-15` → artifact `sweet-userland` (`libsweet-fix.dylib`, Mesa/GL bridge, `sweet-jbinstall`).
+- **`metal2` (Run `52669076571`, `49c7418`)**: 🔄 **QUEUED/RUNNING** on `macos-15` → artifact `sweet-metal2` (`SweetMetal2.bundle`, Turnip Vulkan, `vktest`, `m2vtest`).
+
+#### 3b. Offline Verification & Next-Stage Hardware Notes (2026-12-30)
+- **Zero-WSL tooling updates:**
+  - `tools/mkadt.py`: prefers `bd_m82.elf` (`pipa` CN) automatically when multiple `bd_*.elf` board files exist in `--wifi-fw`.
+  - `tools/build_south_payloads.py`: supports `--firstboot`, `--ipad`, and `--reset-mg` (clears MobileGestalt cache when switching iOS ↔ iPadOS), and builds whichever of CSOT / TM touch firmware exists locally instead of failing when TM firmware is absent.
+  - `tools/pipa-log-pull.py`: pure-Python zero-WSL replacement for `pipa-log-pull.sh` (auto-finds `adb/adb.exe`, pulls 4 MiB `SWEETLOG` ring from `userdata` via OrangeFox ADB, and prints bring-up summary lines).
+- **End-to-end packaging dry-run verified** (with real `xnu #9` kernel + `rootfs #6` ADTs + `pipa-shim` + `sweet-bt`):
+  - `d22ap.adt` (`D22AP` / `iPhone10,3`, `artwork-device-subtype=2436`, P3→sRGB) → `dry-firstboot.img` (~18 MiB) ✅
+  - `j98aap.adt` (`J98aAP` / `iPad6,7`, `artwork-device-subtype=2732`, sRGB, `@2x` = 900×1440 pt; no `/product/haptics`) → `dry-ipados.bin` (~18 MiB) ✅ (pass `--reset-mg` on first iOS→iPadOS switch so MobileGestalt rebuilds).
+- **Quad speakers hardware map (for future XNU patch `0174`, verified from `pipa` Linux/WOA drivers):**
+  - `pipa` uses **4× Awinic `AW88261`** (chip ID `0x2113`, 8-bit reg / 16-bit BE value, TDM, firmware `aw88230_2113_pipa.bin`), NOT `apollo`'s CS35L41:
+    - `QUP0 SE1` (GPIO 4 SDA / GPIO 5 SCL): `0x36` (`pr`, ch 0, rx slot 1, RST GPIO 144), `0x37` (`sl`, ch 1, rx slot 1, RST GPIO 62)
+    - `QUP0 SE3` (GPIO 119 SDA / GPIO 120 SCL): `0x34` (`pl`, ch 2, rx slot 0, RST GPIO 6), `0x35` (`sr`, ch 3, rx slot 0, RST GPIO 78)
+  - `sweet-audio` (`HakiosAudio.driver`) still unblocks `mediaserverd` and BT audio immediately without `0174`.
 
 #### 4. Quick Resume Checklist on Another PC (Zero WSL)
 1. Clone `https://github.com/Chris-Yuki/ios-pipa` and put Android Platform Tools in `./adb/` (gitignored).
@@ -94,17 +110,17 @@ fastboot boot shim/out/shim-boot.img
    - `pipa-ipsw-adt` (`52572868783`, ID `18168150076`) → `research/ipsw-x/` (`d22ap.adt`, `j98aap.adt`)
    - `pipa-ios16-rootfs` (`52572868783`, ID `18165849018`) → decompress `ios16-root.simg.zst` to `research/ios-root/ios16-root.simg`
    - `xnu-kernel` (`52607871450`, ID `18182209385`) → `xnu/out/` (`kernel.development.sweet`)
+   - Optional full-stack artifacts (`pipa-files.txt`): `sweet-audio` (`52669070038`) → `sweet-audio/`, `sweet-userland` (`52669073383`) → `sweet-userland/`, `sweet-metal2` (`52669076571`) → `sweet-metal2/`
 3. Local device dumps (gitignored — copy from previous PC's `dtb/`, `recovery/`, `research/pipa-*/`, OR re-extract via `fastboot boot recovery/OrangeFox-R12.0-Unofficial-pipa.img`):
    - `dtb/boot_unpacked/dtb` (concat `shim/out/Image.gz` + `dtb/boot_unpacked/dtb` → `shim/out/kernel_with_dtb`)
    - `research/pipa-fw/novatek_nt36532_m82_fw_csot.bin` (CSOT), `research/pipa-gpu/`, `research/pipa-wifi/` (with `bd_m82.elf`), `research/pipa-bt/`, `research/pipa-audio/`
 4. Flash rootfs once (wipes Android `userdata`) and first-boot iOS 16:
    ```powershell
    adb\fastboot.exe flash -S 512M userdata research\ios-root\ios16-root.simg
-   python tools\mkadt.py shim\out\pipa-firstboot.adt --highmem --width 1800 --height 2880 --scale 3 --touch-fw research\pipa-fw\novatek_nt36532_m82_fw_csot.bin --wifi-fw research\pipa-wifi --wifi-mac cc:42:10:b1:a0:a0 --bt-fw research\pipa-bt --files-from tools\root-files\pipa-firstboot.txt --files-from tools\root-files\aegir-off.txt
-   python tools\mkpayload.py xnu\out\kernel.development.sweet shim\out\pipa-firstboot.adt shim\out\payload-firstboot.bin --cmdline "debug=0xc serial=3 cpumask=0xf1 keepsyms=1 -noprogress rd=ufsroot0 unentitled_ios_sim_launch=1 wdt=-1 ufsrw=1 rootrw=1 launchd_unsecure_cache=1 ufslogsecs=1 sweetfb_hz=60 sweetfb_fit=0 sweetfb_noconsole=1 sweetfb_stats=0 sweetwifi=12 sweetbt=6 sweetsample=- sweetnull=backboardd,SpringBoard,bluetoothd,BlueTool,mediaserverd sweetinject=/usr/local/lib/libsweet-bt.dylib:bluetoothd,BlueTool sweettouch=1 sweettouchtlmm=0x0f500000 sweettouchrst=33 sweettouchirq=39 sweettouchbuf=0x125800 sweettouchdelay=0 sweettouchfw=1"
-   python tools\mkbootimg.py --header_version 1 --kernel shim\out\kernel_with_dtb --ramdisk shim\out\payload-firstboot.bin --base 0x10000000 --kernel_offset 0x0 --ramdisk_offset 0x02000000 --tags_offset 0x100 --pagesize 2048 --os_version 17.0.0 --os_patch_level 2035-06 -o shim\out\pipa-firstboot.img
-   adb\fastboot.exe boot shim\out\pipa-firstboot.img
+   python tools\build_south_payloads.py --firstboot
+   adb\fastboot.exe boot shim\out\pipa-firstboot-csot.img
    ```
+   *(Or after first boot succeeds, pack full Metal2 + Audio + iPadOS mode with `python tools\build_south_payloads.py --ipad --reset-mg` and `adb\fastboot.exe boot shim\out\pipa-ipados-csot.img`; pull logs from OrangeFox via `python tools\pipa-log-pull.py logs\pipa-boot01.txt`.)*
 
 ---
 
